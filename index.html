@@ -99,6 +99,13 @@
             <option value="old">OLD MAPPING</option><option value="new">NEW MAPPING</option>
           </select>
         </div>
+        <div id="sehoreFilter" class="hidden">
+          <label for="newSehore" class="sr-only">Sehore</label>
+          <select id="newSehore" onchange="switchMappingData('new')" class="text-slate-900 bg-white rounded-md px-3 py-1.5 text-xs font-extrabold cursor-pointer">
+            <option value="without">Without Sehore</option>
+            <option value="with">With Sehore</option>
+          </select>
+        </div>
         <span id="mappingModeStatus" class="text-[10px] text-purple-100"></span>
             <span id="liveStatus" class="bg-emerald-600 text-white text-[11px] px-3 py-1 rounded-full font-bold shadow flex items-center gap-1.5">
                 <span class="w-1.5 h-1.5 rounded-full bg-white animate-pulse"></span> Connecting...
@@ -464,6 +471,7 @@ let activeMappingMode = "old";
 const modeRecords = { old: null, new: null };
 const modeTargets = { old: null, new: null };
 let newSourceError = "";
+let newTargetError = "";
 
 let availableMonths = [];
 let dataUpdatedRange = "";   // e.g. "1-19"  (taken from cell A1 of the data sheet)
@@ -610,7 +618,7 @@ async function fetchCsv(url, label){
 }
 
 // ---------------- MASTER (Office ID -> Division / Sub-Division) ----------------
-function parseMaster(csv){
+function parseMaster(csv, preferNew = false){
     const rows = parseCSV(csv);
     let hIdx = -1;
     for(let i = 0; i < Math.min(15, rows.length); i++){
@@ -621,12 +629,18 @@ function parseMaster(csv){
     if(hIdx >= 0){
         const H = rows[hIdx].map(normH);
         const f = fn => H.findIndex(fn);
+        const divisionColumn = h => h.includes("DIV") && !h.includes("SUB") && !/\bS ?D\b/.test(h);
+        const subdivisionColumn = h => /\bS ?D\b/.test(h) || h.includes("SUB DIV") || h.includes("SUBDIV");
+        const mappedColumn = predicate => {
+            const preferred = preferNew ? f(h => predicate(h) && /\b(NEW|RDN)\b/.test(h)) : -1;
+            return preferred >= 0 ? preferred : f(predicate);
+        };
         c = {
             id:   f(h => h.includes("OFFICE ID") || h.includes("FACILITY ID")),
             name: f(h => h.includes("NAME")),
             cls:  f(h => h.includes("CLASS") || h === "TYPE"),
-            sd:   f(h => h === "SD" || h.includes("SUB DIV") || h.includes("SUBDIV")),
-            div:  f(h => h.includes("DIV") && !h.includes("SUB") && h !== "SD")
+            sd:   mappedColumn(subdivisionColumn),
+            div:  mappedColumn(divisionColumn)
         };
         start = hIdx + 1;
     }
@@ -714,7 +728,7 @@ function parseData(csv, master){
         colMap.forEach(x => {
             const cell = rec.monthlyData[x.month];
             cell[x.metric] = toNum(r[x.col]);
-            if(x.metric === "net") cell._hasNet = true;
+            if(x.metric === "net") cell._hasNet = String(r[x.col] ?? "").trim() !== "";
         });
         months.forEach(mo => {
             const cell = rec.monthlyData[mo];
@@ -768,16 +782,29 @@ async function initApp(){
         const info = processDualCSV(masterCsv, dataCsv);
         modeRecords.old=info;
         modeTargets.old=snapshotTargets();
-        modeRecords.new=null;modeTargets.new=null;newSourceError='';
-        if(newMapResult.error || newTargetResult.error){
-            newSourceError=String((newMapResult.error||newTargetResult.error).message||newMapResult.error||newTargetResult.error);
-        }else{
-            try{
-                modeRecords.new=validateNewMapping(newMapResult.value,dataCsv);
-                modeTargets.new=parseNewTargets(newTargetResult.value);
-            }catch(e){newSourceError=e.message;modeRecords.new=null;modeTargets.new=null;}
+        modeRecords.new = null;
+        modeTargets.new = null;
+        newSourceError = "";
+        newTargetError = "";
+        try {
+            if(newMapResult.error) throw newMapResult.error;
+            modeRecords.new = validateNewMapping(newMapResult.value, info.records);
+        } catch(error) {
+            newSourceError = error.message || String(error);
         }
-        if(newSourceError)console.warn('New mapping unavailable:',newSourceError);
+        if(modeRecords.new){
+            try {
+                if(newTargetResult.error) throw newTargetResult.error;
+                modeTargets.new = parseNewTargets(newTargetResult.value);
+                modeRecords.new.records.forEach(record => {
+                    const entry = modeTargets.new.index[record.division]?.get(normSD(record.subDivision));
+                    if(entry) record.subDivision = entry.name;
+                });
+            } catch(error) {
+                newTargetError = error.message || String(error);
+                modeTargets.new = { sd: {}, div: {}, labels: {}, order: [], index: {}, schedules: {} };
+            }
+        }
         activeMappingMode='old';
         document.getElementById('mappingMode').value='old';
         document.getElementById('mappingModeStatus').textContent=newSourceError?'New data not ready — Old mapping active':'Original mapping + old FY targets';
@@ -806,7 +833,7 @@ async function initApp(){
 }
 
 function initDropdowns(){
-    const allDivs = new Set();
+    const allDivs = new Set(activeMappingMode === "new" ? DIV_ORDER.filter(divisionInScope) : []);
     const allClasses = new Set();
     globalData.forEach(r => {
         if(r.division) allDivs.add(r.division);
@@ -949,104 +976,164 @@ function canonicalDivision(v){
     let s=String(v||'').trim().toUpperCase().replace(/\s+/g,' ');
     s=s.replace(/\bDIVISION\b/g,'').trim();
     if(/^INDORE\s*(CITY|CTY)$/.test(s)) return 'INDORE CITY';
-    if(/^INDORE\s*(MFL|MOFUSSIL|MOFUSIL|RURAL)$/.test(s)) return 'INDORE MFL';
+    if(/^INDORE\s*(MFL|MOF+US+IL|RURAL)$/.test(s)) return 'INDORE MFL';
     return s;
 }
+function divisionInScope(division){
+    return activeMappingMode !== "new" || division !== "SEHORE" ||
+        document.getElementById("newSehore").value === "with";
+}
 function parseNewTargets(csv){
-    const rows=parseCSV(csv);
-    // Columns may be Division / Sub Division / FY target or Division / SD / APR..MAR.
-    let headerAt=-1, cDiv=-1, cSd=-1, cFY=-1, monthly=[];
-    for(let i=0;i<Math.min(rows.length,25);i++){
-        const h=rows[i].map(normH);
-        const d=h.findIndex(x=>x.includes('DIVISION')&&!x.includes('SUB'));
-        const sd=h.findIndex(x=>x==='SD'||x.includes('SUB DIV')||x.includes('SUBDIV'));
-        if(d<0||sd<0) continue;
-        headerAt=i; cDiv=d; cSd=sd;
-        cFY=h.findIndex(x=>x!==h[d] && (x.includes('ANNUAL')||x.includes('FY TARGET')||x.includes('YEARLY')||x.includes('TOTAL TARGET')||x.includes('NET ADDITION TARGET')||x==='TARGET'||x==='FY'));
-        monthly=h.map((x,j)=>({j,m:monthCode(x)})).filter(x=>x.m && /TARGET|NET|ADDITION|^JAN|^FEB|^MAR|^APR|^MAY|^JUN|^JUL|^AUG|^SEP|^OCT|^NOV|^DEC/.test(h[x.j]));
-        break;
-    }
-    if(headerAt<0) throw new Error('New Target CSV: Division / Sub Division headings nahi mile');
-    const sd={},div={},labels={},totals={},seen=new Set();
-    let lastDiv='';
-    for(let i=headerAt+1;i<rows.length;i++){
-        const r=rows[i]; if(!r || !r.some(x=>String(x).trim()))continue;
-        const rawDiv=String(r[cDiv]||'').trim();
-        const rawSd=String(r[cSd]||'').trim();
-        let d=canonicalDivision(rawDiv);
-        if(d && !/^(TOTAL|GRAND|REGION|INDORE REGION|SUB TOTAL)/i.test(d))lastDiv=d;
-        else d=lastDiv;
-        if(!d || /^(GRAND|REGION|INDORE REGION)/i.test(d))continue;
-        let val='';
-        if(cFY>=0) val=r[cFY];
-        else if(monthly.length>=10) val=monthly.reduce((sum,col)=>sum+toNum(r[col.j]),0);
-        else {
-           // Latest numeric column named annual target when the sheet uses an uncommon header.
-           const h=rows[headerAt].map(normH);
-           const k=h.findIndex((x,j)=>j!==cDiv&&j!==cSd&&/TARGET|ANNUAL|YEAR|TOTAL/.test(x));
-           if(k>=0)val=r[k];
+    const rows = parseCSV(csv);
+    const divColumn = h => /^(DIV|DIVN|POSTAL DIVISION)( NAME)?$/.test(h) || (h.includes("DIVISION") && !h.includes("SUB"));
+    const sdColumn = h => /^(SD|S D|SUB DN)( NAME)?$/.test(h) || h.includes("SUB DIV") || h.includes("SUBDIV");
+    const headerAt = rows.slice(0, 25).findIndex(row => row.map(normH).some(divColumn) && row.map(normH).some(sdColumn));
+    if(headerAt < 0) throw new Error("New target CSV: Division / Sub Division columns missing");
+
+    const headers = rows[headerAt].map(normH);
+    const previous = (rows[headerAt - 1] || []).map(normH);
+    const cDiv = headers.findIndex(divColumn), cSd = headers.findIndex(sdColumn);
+    const monthCandidates = {};
+    let groupedMonth = "";
+    headers.forEach((header, col) => {
+        if(col === cDiv || col === cSd) return;
+        if(previous[col]) groupedMonth = monthCode(previous[col]);
+        const namedMonth = monthCode(header);
+        const targetHeader = /TARGET/.test(header);
+        const month = namedMonth || (targetHeader ? groupedMonth : "");
+        if(!month || /ACHIEV|ACTUAL|SHORTFALL|%/.test(header)) return;
+        if(targetHeader || /^(JANUARY|JAN|FEBRUARY|FEB|MARCH|MAR|APRIL|APR|MAY|JUNE|JUN|JULY|JUL|AUGUST|AUG|SEPTEMBER|SEPT|SEP|OCTOBER|OCT|NOVEMBER|NOV|DECEMBER|DEC)( \d{2,4})?$/.test(header)){
+            if(!monthCandidates[month] || targetHeader) monthCandidates[month] = { col };
         }
-        const n=toNum(val);
-        if(!rawSd || /^(TOTAL|DIVISION TOTAL|SUB TOTAL|GRAND TOTAL|REGION TOTAL)$/i.test(rawSd)){
-            if(n && d) totals[d]=n;
+    });
+    const monthCols = Object.entries(monthCandidates);
+    const monthlyIndexes = new Set(monthCols.map(([, entry]) => entry.col));
+    const annualCol = headers.findIndex((header, col) =>
+        col !== cDiv && col !== cSd && !monthlyIndexes.has(col) &&
+        !/ACHIEV|ACTUAL|SHORTFALL|%/.test(header) &&
+        /ANNUAL|YEARLY|FINANCIAL YEAR|\bFY\b|TOTAL.*TARGET|TARGET.*TOTAL|NET ADDITION TARGET|^TARGET$/.test(header));
+    if(annualCol < 0 && !monthCols.length) throw new Error("New target CSV: annual or monthly target column missing");
+
+    const definitions = { sd: {}, div: {}, labels: {}, order: [], schedules: {} };
+    const totals = {};
+    const seen = new Set();
+    let lastDiv = "";
+    for(const row of rows.slice(headerAt + 1)){
+        const rawDivision = canonicalDivision(row[cDiv]);
+        const name = String(row[cSd] || "").toUpperCase().replace(/\s+/g, " ").trim();
+        if(/^(GRAND|REGION|INDORE REGION)\b/.test(rawDivision) || /^(GRAND|REGION|INDORE REGION)\b.*TOTAL/.test(name)) continue;
+        const totalLabel = /^(TOTAL|DIVISION TOTAL|SUB TOTAL|SUBTOTAL)$/;
+        if(rawDivision && !totalLabel.test(rawDivision)) lastDiv = rawDivision;
+        const division = lastDiv;
+        if(!division || division === "INDORE MFL") continue;
+
+        const months = {};
+        for(const [month, {col}] of monthCols){
+            if(String(row[col] ?? "").trim() !== "") months[month] = toNum(row[col]);
+        }
+        const annual = String(row[annualCol] ?? "").trim();
+        if(!annual && !Object.keys(months).length) continue;
+        const fy = annual ? toNum(annual) : Object.values(months).reduce((sum, value) => sum + value, 0);
+        const profile = { fy, months };
+        if(!name || totalLabel.test(name)){
+            totals[division] = profile;
+            definitions.sd[division] ||= [];
+            definitions.div[division] ??= 0;
             continue;
         }
-        const name=rawSd.toUpperCase().replace(/\s+/g,' ').trim();
-        const k=d+'|'+normSD(name);
-        if(seen.has(k))throw new Error('New Target CSV duplicate Sub Division: '+d+' / '+name);
-        seen.add(k);
-        (sd[d] ||= []).push([name,n,[]]);
-        labels[d]=d.replace(/\b\w/g,c=>c.toUpperCase());
-        div[d]=(div[d]||0)+n;
+
+        const key = division + "|" + normSD(name);
+        if(seen.has(key)) throw new Error("New target CSV: duplicate Sub Division " + division + " / " + name);
+        seen.add(key);
+        (definitions.sd[division] ||= []).push([name, fy, []]);
+        definitions.schedules[key] = profile;
+        definitions.div[division] = (definitions.div[division] || 0) + fy;
     }
-    if(!seen.size)throw new Error('New Target CSV mein sub-division target records nahi mile');
-    Object.keys(totals).forEach(d=>{ if(sd[d])div[d]=totals[d]; });
-    // Explicit total rows win when they differ from SD sum, matching old method.
-    return {sd,div,labels,order:Object.keys(sd),index:buildTargetIndex(sd)};
+    definitions.order = Object.keys(definitions.div);
+    if(!definitions.order.length) throw new Error("New target CSV: no mapped target rows found");
+    for(const division of definitions.order){
+        const total = totals[division];
+        if(total) definitions.div[division] = total.fy;
+        definitions.schedules[division] = total || { fy: definitions.div[division], months: {} };
+        definitions.labels[division] = division;
+    }
+    definitions.index = buildTargetIndex(definitions.sd);
+    return definitions;
 }
-function validateNewMapping(masterCsv, dataCsv){
-    const map=parseMaster(masterCsv);
-    if(!map.size)throw new Error('New mapping CSV mein office IDs nahi mile');
-    const out=parseData(dataCsv,map);
-    const missing=out.records.filter(r=>!map.has(r.officeId)).length;
-    if(missing)console.warn('New mapping missing '+missing+' POSB office IDs; source row fallback retained.');
-    return out;
+function validateNewMapping(masterCsv, records){
+    const master = parseMaster(masterCsv, true);
+    if(!master.size) throw new Error("New mapping CSV: no Office IDs found");
+    const mapped = [];
+    let unmapped = 0;
+    for(const record of records){
+        const match = master.get(record.officeId);
+        const division = canonicalDivision(match?.div);
+        if(!division || division === "INDORE MFL"){
+            unmapped++;
+            continue;
+        }
+        mapped.push({
+            ...record,
+            officeName: match.name || record.officeName,
+            division,
+            subDivision: match.sd || "OTHER SD",
+            officeClass: match.cls || record.officeClass
+        });
+    }
+    if(!mapped.length) throw new Error("No POSB Office IDs matched a division in New Mapping");
+    return { records: mapped, unmapped };
 }
 function switchMappingData(mode){
-    activeMappingMode=mode;
-    globalData=modeRecords[mode].records;
+    if(!modeRecords[mode] || !modeTargets[mode]) return;
+    const sameMode = activeMappingMode === mode;
+    const saved = {};
+    ["sumMonth", "offMonth", "rnkMonth"].forEach(id => saved[id] = document.getElementById(id).value);
+    if(sameMode){
+        ["sumDivision", "offDivision", "rnkDivision", "cmpDivision"].forEach(id => saved[id] = document.getElementById(id).value);
+    }
+    const selectedMonths = new Set([...document.querySelectorAll('input[name=cmpMonths]:checked')].map(input => input.value));
+    activeMappingMode = mode;
+    globalData = modeRecords[mode].records.filter(record => divisionInScope(record.division));
     installTargets(modeTargets[mode]);
-    // Rebuild all division and sub-division choices. Retain selected report period.
-    const saved={};
-    ['sumMonth','offMonth','rnkMonth'].forEach(id=>saved[id]=document.getElementById(id)?.value);
-    const selectedMonths=[...document.querySelectorAll('input[name=cmpMonths]:checked')].map(x=>x.value);
     initDropdowns();
-    Object.entries(saved).forEach(([id,v])=>{ const el=document.getElementById(id);if(el && [...el.options].some(o=>o.value===v))el.value=v; });
-    if(selectedMonths.length)document.querySelectorAll('input[name=cmpMonths]').forEach(el=>el.checked=selectedMonths.includes(el.value));
-    document.getElementById('mappingMode').value=mode;
-    document.getElementById('mappingModeStatus').textContent=mode==='new'?'New mapping + live SD targets':'Original mapping + old FY targets';
-    // All views read from globalData, so only the visible view needs immediate rendering.
-    const visible=['summary','offices','rankings','compare'].find(k=>!document.getElementById('view'+k[0].toUpperCase()+k.slice(1)).classList.contains('hidden'))||'summary';
-    if(visible==='summary')renderSummaryTable();
-    if(visible==='offices')renderOfficeTable();
-    if(visible==='rankings')renderRankingsTable();
-    if(visible==='compare')renderCompareTable();
+    Object.entries(saved).forEach(([id, value]) => {
+        const select = document.getElementById(id);
+        if([...select.options].some(option => option.value === value)) select.value = value;
+    });
+    ["off", "rnk"].forEach(prefix => msSetItems(prefix + "SD", sdItemsFor(document.getElementById(prefix + "Division").value)));
+    document.querySelectorAll('input[name=cmpMonths]').forEach(input => input.checked = selectedMonths.has(input.value));
+    document.getElementById("mappingMode").value = mode;
+    document.getElementById("sehoreFilter").classList.toggle("hidden", mode !== "new");
+    const status = document.getElementById("mappingModeStatus");
+    if(mode === "new"){
+        const missing = modeRecords.new.unmapped;
+        status.textContent = (newTargetError ? "New mapping • Targets unavailable" : "New mapping + live SD targets")
+            + (missing ? ` • ${missing} POSB rows excluded (missing or obsolete New Mapping division)` : "");
+        status.title = newTargetError;
+    } else {
+        status.textContent = "Original mapping + old FY targets";
+        status.title = "";
+    }
+    const visible = ["summary", "offices", "rankings", "compare"].find(key =>
+        !document.getElementById("view" + key[0].toUpperCase() + key.slice(1)).classList.contains("hidden"));
+    if(visible) switchTab(visible);
 }
 function changeMappingMode(mode){
-    if(mode!=='old' && mode!=='new')return;
-    if(!modeRecords[mode] || !modeTargets[mode]){
-        document.getElementById('mappingMode').value=activeMappingMode;
-        alert('New Mapping load nahi hui: '+(newSourceError||'Please retry after publishing CSV'));
+    if(mode !== "old" && mode !== "new") return;
+    if(!modeRecords[mode]){
+        document.getElementById("mappingMode").value = activeMappingMode;
+        alert("New Mapping load nahi hui: " + (newSourceError || "Please retry after publishing CSV"));
         return;
     }
-    if(mode!==activeMappingMode)switchMappingData(mode);
+    if(mode !== activeMappingMode) switchMappingData(mode);
 }
 
 function divKey(d){
     d = String(d == null ? "" : d).toUpperCase().trim();
     if(SD_TARGETS[d]) return d;
     const canonical=canonicalDivision(d);
-    if(SD_TARGETS[canonical])return canonical;
+    if(SD_TARGETS[canonical]) return canonical;
+    if(activeMappingMode === "new") return null;
     if(/CITY/.test(d)) return "INDORE CITY";
     if(/MFL|MOFUSSIL|MOFUSIL/.test(d)) return "INDORE MFL";
     for(const k of Object.keys(SD_TARGETS)){ if(d && (d.includes(k) || k.includes(d))) return k; }
@@ -1056,10 +1143,12 @@ function sdTargetOf(div, sd){
     const dk = divKey(div);
     if(!dk) return { t: 0, ok: false };
     const idx = TARGET_INDEX[dk], n = normSD(sd);
-    if(idx.has(n)) return { t: idx.get(n).t, ok: true, order: SD_TARGETS[dk].findIndex(x => x[0] === idx.get(n).name) };
+    if(!idx) return { t: 0, ok: false };
+    if(idx.has(n)) return { t: idx.get(n).t, name: idx.get(n).name, ok: true, order: SD_TARGETS[dk].findIndex(x => x[0] === idx.get(n).name) };
+    if(activeMappingMode === "new") return { t: 0, ok: false };
     const hits = new Set();
     idx.forEach((ent, k) => { if(n && (k.includes(n) || n.includes(k))) hits.add(ent); });
-    if(hits.size === 1){ const ent = [...hits][0]; return { t: ent.t, ok: true, order: SD_TARGETS[dk].findIndex(x => x[0] === ent.name) }; }
+    if(hits.size === 1){ const ent = [...hits][0]; return { t: ent.t, name: ent.name, ok: true, order: SD_TARGETS[dk].findIndex(x => x[0] === ent.name) }; }
     return { t: 0, ok: false };
 }
 function divLabel(d){ const k = divKey(d); return (k && DIV_LABEL[k]) || d; }
@@ -1123,9 +1212,25 @@ function tdP(p, style){
 const NEG_STYLE = "background:#ff0000;color:#ffff00;font-weight:700";
 function tdNet(v, extra){ return tdN(v, (Math.round(v) < 0 ? NEG_STYLE : "") + (extra ? ";" + extra : "")); }
 
-function calcRow(a, fy, ctx){
-    const tM = Math.round(fy * ctx.nMonths / 12);
-    const prop = Math.round(fy * ctx.fyNo / 12);
+function posbPeriodTarget(division, sd, months, fy){
+    const schedules = activeMappingMode === "new" ? modeTargets.new.schedules : null;
+    const key = sd ? division + "|" + normSD(sd) : division;
+    const profile = schedules?.[key];
+    if(!profile) return Math.round(fy * months.length / 12);
+    const valueForMonth = (entry, month) => entry.months[month] ?? entry.fy / 12;
+    const entries = sd ? [] : (SD_TARGETS[division] || []).map(([name]) => schedules[division + "|" + normSD(name)]);
+    return Math.round(months.reduce((sum, month) => {
+        if(profile.months[month] != null) return sum + profile.months[month];
+        if(entries.length && entries.every(entry => entry.months[month] != null)){
+            return sum + entries.reduce((total, entry) => total + valueForMonth(entry, month), 0);
+        }
+        return sum + valueForMonth(profile, month);
+    }, 0));
+}
+
+function calcRow(a, fy, ctx, division, sd){
+    const tM = posbPeriodTarget(division, sd, ctx.months, fy);
+    const prop = posbPeriodTarget(division, sd, FY_ORDER.slice(0, ctx.fyNo), fy);
     const cum = a.pN + a.cN;
     return {
         fy, tM, prop, cum,
@@ -1151,7 +1256,7 @@ function renderSummaryTable(){
     table.classList.toggle("t-short", isShort);
 
     const ctx = periodCtx(selM);
-    if(!ctx || !globalData.length){
+    if(!ctx || (!globalData.length && (activeMappingMode !== "new" || !DIV_ORDER.some(divisionInScope)))){
         tbody.innerHTML = `<tr><td class="py-8 text-slate-400">No records found.</td></tr>`;
         warnEl.classList.add("hidden");
         return;
@@ -1170,6 +1275,15 @@ function renderSummaryTable(){
         g.cO += cur.open; g.cC += cur.close; g.cN += cur.net;
         g.pO += pr.o; g.pC += pr.c; g.pN += pr.n;
     });
+    if(activeMappingMode === "new"){
+        DIV_ORDER.filter(d => divisionInScope(d) && (selDiv === "All" || d === selDiv)).forEach(d => {
+            const subdivisions = isSD ? SD_TARGETS[d].map(([name]) => name) : [""];
+            subdivisions.forEach(sd => {
+                const key = isSD ? `${d}||${sd}` : d;
+                grouped[key] ||= { div: d, sd, cO: 0, cC: 0, cN: 0, pO: 0, pC: 0, pN: 0 };
+            });
+        });
+    }
     const list = Object.values(grouped);
 
     // ---- targets (+ warning for sub-divisions whose target could not be matched) ----
@@ -1185,7 +1299,10 @@ function renderSummaryTable(){
             if(!a.dk) missing.push(a.div);
         }
     });
-    if(missing.length){
+    if(newTargetError && activeMappingMode === "new"){
+        warnEl.textContent = `New targets unavailable. Achievement is shown from Office IDs. ${newTargetError}`;
+        warnEl.classList.remove("hidden");
+    } else if(missing.length){
         warnEl.textContent = `⚠️ Target missing (0 used) in ${activeMappingMode.toUpperCase()} MAPPING: ${missing.join(" | ")}. Check published target CSV.`;
         warnEl.classList.remove("hidden");
     } else warnEl.classList.add("hidden");
@@ -1200,6 +1317,7 @@ function renderSummaryTable(){
     const blank = () => ({ cO: 0, cC: 0, cN: 0, pO: 0, pC: 0, pN: 0, fy: 0 });
     const add = (t, a) => { ["cO","cC","cN","pO","pC","pN"].forEach(k => t[k] += a[k]); };
     const grand = blank();
+    let grandMonthly = 0, grandProportionate = 0;
     const isAll = selDiv === "All";
     const grandLabel = isShort ? (isAll ? "Indore Region" : "Total (Filtered)") : (isAll ? "Grand Total" : "Total (Filtered)");
 
@@ -1270,19 +1388,23 @@ function renderSummaryTable(){
         const dk = divKey(dName);
         dTot.fy = dk ? DIV_TARGET[dk] : 0;
 
+        if(activeMappingMode === "new"){
+            grandMonthly += posbPeriodTarget(dName, "", ctx.months, dTot.fy);
+            grandProportionate += posbPeriodTarget(dName, "", FY_ORDER.slice(0, ctx.fyNo), dTot.fy);
+        }
         if(isSD){
             rows.forEach((a, idx) => {
                 add(dTot, a);
-                const c = calcRow(a, a.fy, ctx);
+                const c = calcRow(a, a.fy, ctx, dName, a.sd);
                 const rs = idx === 0 ? `<td rowspan="${rows.length}" class="div-cell clickable-cell" onclick="drillEnc('${selM}','${enc(dName)}','${enc("ALL")}')">${divLabel(dName)}</td>` : "";
                 html += `<tr>${rs}${mkCell(a.sd, dName, a.sd, "sd-cell clickable-cell")}${dataCells(a, c)}</tr>`;
             });
-            const c = calcRow(dTot, dTot.fy, ctx);
+            const c = calcRow(dTot, dTot.fy, ctx, dName);
             html += `<tr class="row-div-total"><td colspan="2" class="sd-cell" style="text-align:center">Total</td>${dataCells(dTot, c)}</tr>`;
             add(grand, dTot); grand.fy += dTot.fy;
         } else {
             rows.forEach(a => { add(dTot, a); });
-            const c = calcRow(dTot, dTot.fy, ctx);
+            const c = calcRow(dTot, dTot.fy, ctx, dName);
             html += `<tr>${mkCell(divLabel(dName), dName, "ALL", "div-cell clickable-cell")}${dataCells(dTot, c)}</tr>`;
             add(grand, dTot); grand.fy += dTot.fy;
         }
@@ -1290,6 +1412,15 @@ function renderSummaryTable(){
 
     tbody.innerHTML = html;
     const gc = calcRow(grand, grand.fy, ctx);
+    if(activeMappingMode === "new"){
+        gc.tM = grandMonthly;
+        gc.prop = grandProportionate;
+        gc.pctM = gc.tM ? grand.cN / gc.tM * 100 : null;
+        gc.shM = grand.cN - gc.tM;
+        gc.pctProp = gc.prop ? gc.cum / gc.prop * 100 : null;
+        gc.shProp = gc.cum - gc.prop;
+        gc.progShort = -gc.shProp;
+    }
     tfoot.innerHTML = `<tr class="row-grand-total"><td colspan="${lead}" class="${isShort ? "" : "grand-lbl"}">${grandLabel}</td>${dataCells(grand, gc)}</tr>`;
 
     // card heading
@@ -1737,25 +1868,35 @@ function renderCompareTable(){
     if(lvl === "office" && selClassArr.length) filtered = filtered.filter(r => selClassArr.includes(r.officeClass));
 
     const map = {};
-    filtered.forEach(r => {
-        const k = lvl === "division" ? r.division : lvl === "subdivision" ? `${r.division}||${r.subDivision}` : r.officeId;
-        if(!map[k]){
-            map[k] = { officeId: r.officeId, officeName: r.officeName, officeClass: r.officeClass, div: r.division, sd: r.subDivision, data: {} };
-            cMonths.forEach(m => map[k].data[m] = {open:0, close:0, net:0});
-            map[k].fy = null;      // FY target (only division / sub-division level)
-            if(lvl === "division"){ const dk = divKey(r.division); map[k].fy = dk ? DIV_TARGET[dk] : null; }
-            else if(lvl === "subdivision"){ const st = sdTargetOf(r.division, r.subDivision); map[k].fy = st.ok ? st.t : null; }
+    function compareRow(record){
+        const { division, subDivision, officeId, officeName, officeClass } = record;
+        const key = lvl === "division" ? division : lvl === "subdivision" ? `${division}||${subDivision}` : officeId;
+        if(map[key]) return map[key];
+        let fy = null;
+        if(lvl === "division") fy = DIV_TARGET[divKey(division)] ?? null;
+        if(lvl === "subdivision"){
+            const target = sdTargetOf(division, subDivision);
+            if(target.ok) fy = target.t;
         }
-        cMonths.forEach(m => {
-            const md = getPD(r, m);
-            map[k].data[m].open += md.open;
-            map[k].data[m].close += md.close;
-            map[k].data[m].net += md.net;
+        const data = Object.fromEntries(cMonths.map(month => [month, {open: 0, close: 0, net: 0}]));
+        return (map[key] = { officeId, officeName, officeClass, div: division, sd: subDivision, data, fy });
+    }
+    filtered.forEach(record => {
+        const { data } = compareRow(record);
+        cMonths.forEach(month => {
+            const md = getPD(record, month);
+            data[month].open += md.open;
+            data[month].close += md.close;
+            data[month].net += md.net;
         });
     });
+    if(activeMappingMode === "new" && lvl !== "office"){
+        DIV_ORDER.filter(d => divisionInScope(d) && (selDiv === "All" || selDiv === d)).forEach(division => {
+            const names = lvl === "division" ? [""] : SD_TARGETS[division].map(([name]) => name);
+            names.forEach(subDivision => compareRow({ division, subDivision }));
+        });
+    }
 
-    // shortfall = net - (FY target / 12 x months in the period)
-    const shortOf = (fy, net, m) => fy == null ? null : net - Math.round(fy * periodDefs[m].months.length / 12);
     const keys = Object.keys(map).sort();
     if(!keys.length){
         tbody.innerHTML = '<tr><td colspan="20" class="py-8 text-slate-400">No records found.</td></tr>';
@@ -1777,7 +1918,8 @@ function renderCompareTable(){
         cMetrics.forEach(metric => {
             cMonths.forEach(m => {
                 if(metric === "short"){
-                    const sv = shortOf(item.fy, item.data[m].net, m);
+                    const sd = lvl === "subdivision" ? item.sd : "";
+                    const sv = item.fy == null ? null : item.data[m].net - posbPeriodTarget(item.div, sd, periodDefs[m].months, item.fy);
                     metricCells += sv == null ? `<td class="text-slate-400">-</td>` : `<td>${formatNet(sv)}</td>`;
                     return;
                 }
@@ -1798,14 +1940,15 @@ function renderCompareTable(){
     const lblCols = lvl === "office" ? 4 : lvl === "subdivision" ? 2 : 1;
     const isAll = selDiv === "All" && selClass === "All";
     let totCells = "";
-    let totFy = null;
-    if(lvl !== "office"){
-        totFy = 0;
-        new Set(keys.map(k => map[k].div)).forEach(d => { const dk = divKey(d); if(dk) totFy += DIV_TARGET[dk]; });
-    }
+    const compareDivisions = [...new Set(keys.map(k => map[k].div))];
     cMetrics.forEach(metric => cMonths.forEach(m => {
         if(metric === "short"){
-            const sv = shortOf(totFy, tot[m].net, m);
+            const months = periodDefs[m].months;
+            const fyFor = division => DIV_TARGET[divKey(division)] ?? 0;
+            const target = activeMappingMode === "new"
+                ? compareDivisions.reduce((sum, division) => sum + posbPeriodTarget(division, "", months, fyFor(division)), 0)
+                : Math.round(compareDivisions.reduce((sum, division) => sum + fyFor(division), 0) * months.length / 12);
+            const sv = lvl === "office" ? null : tot[m].net - target;
             totCells += sv == null ? `<td>-</td>` : `<td>${formatNet(sv)}</td>`;
             return;
         }
