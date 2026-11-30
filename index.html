@@ -93,6 +93,13 @@
             </div>
         </div>
         <div class="flex items-center flex-wrap gap-2.5">
+        <div class="flex items-center gap-2 bg-white/10 border border-purple-300/30 rounded-xl px-3 py-2">
+          <label for="mappingMode" class="text-[11px] font-bold text-white whitespace-nowrap">🗺️ Mapping</label>
+          <select id="mappingMode" onchange="changeMappingMode(this.value)" class="text-slate-900 bg-white rounded-md px-3 py-1.5 text-xs font-extrabold cursor-pointer">
+            <option value="old">OLD MAPPING</option><option value="new">NEW MAPPING</option>
+          </select>
+        </div>
+        <span id="mappingModeStatus" class="text-[10px] text-purple-100"></span>
             <span id="liveStatus" class="bg-emerald-600 text-white text-[11px] px-3 py-1 rounded-full font-bold shadow flex items-center gap-1.5">
                 <span class="w-1.5 h-1.5 rounded-full bg-white animate-pulse"></span> Connecting...
             </span>
@@ -448,9 +455,16 @@
 <script>
 // --- CORE DATA CONFIGURATION ---
 const URL_DATA = "https://docs.google.com/spreadsheets/d/e/2PACX-1vStevNQAAnFwO7ynsa5TWutYsYyKp_tFF2dYymclrvRT2j4trLTGIaPczIeGJWdVahJAbwQOJyrObDI/pub?gid=997644037&single=true&output=csv";
+const URL_NEW_MASTER = "https://docs.google.com/spreadsheets/d/e/2PACX-1vRP3rmfLuC9UGx2dgIi2yr7uCNsp-cnJfH0a1zCfDF6YuWlDMsNudN0fr3EtY2EResEpVeDKohUs7AF/pub?gid=2145700546&single=true&output=csv";
+const URL_NEW_TARGET = "https://docs.google.com/spreadsheets/d/e/2PACX-1vRP3rmfLuC9UGx2dgIi2yr7uCNsp-cnJfH0a1zCfDF6YuWlDMsNudN0fr3EtY2EResEpVeDKohUs7AF/pub?gid=444410831&single=true&output=csv";
 const URL_MASTER = "https://docs.google.com/spreadsheets/d/e/2PACX-1vRP3rmfLuC9UGx2dgIi2yr7uCNsp-cnJfH0a1zCfDF6YuWlDMsNudN0fr3EtY2EResEpVeDKohUs7AF/pub?gid=0&single=true&output=csv";
 
 let globalData = [];
+let activeMappingMode = "old";
+const modeRecords = { old: null, new: null };
+const modeTargets = { old: null, new: null };
+let newSourceError = "";
+
 let availableMonths = [];
 let dataUpdatedRange = "";   // e.g. "1-19"  (taken from cell A1 of the data sheet)
 const MONTH_BASE = {
@@ -743,13 +757,30 @@ async function initApp(){
     if(banner) banner.classList.add("hidden");
     try {
         document.getElementById("loadingSubtext").textContent = "Fetching Master Mapping + POSB Data...";
-        const [masterCsv, dataCsv] = await Promise.all([
-            fetchCsv(URL_MASTER, "Master (Office ID -> Division)"),
-            fetchCsv(URL_DATA, "POSB Data")
+        const [masterCsv, dataCsv, newMapResult, newTargetResult] = await Promise.all([
+            fetchCsv(URL_MASTER, "Old Master Mapping"),
+            fetchCsv(URL_DATA, "POSB Data"),
+            fetchCsv(URL_NEW_MASTER, "New Office Mapping").then(value=>({value}),error=>({error})),
+            fetchCsv(URL_NEW_TARGET, "New Sub Division Targets").then(value=>({value}),error=>({error}))
         ]);
 
-        document.getElementById("loadingSubtext").textContent = "Parsing & Merging Records...";
+        document.getElementById("loadingSubtext").textContent = "Building Old / New Mapping...";
         const info = processDualCSV(masterCsv, dataCsv);
+        modeRecords.old=info;
+        modeTargets.old=snapshotTargets();
+        modeRecords.new=null;modeTargets.new=null;newSourceError='';
+        if(newMapResult.error || newTargetResult.error){
+            newSourceError=String((newMapResult.error||newTargetResult.error).message||newMapResult.error||newTargetResult.error);
+        }else{
+            try{
+                modeRecords.new=validateNewMapping(newMapResult.value,dataCsv);
+                modeTargets.new=parseNewTargets(newTargetResult.value);
+            }catch(e){newSourceError=e.message;modeRecords.new=null;modeTargets.new=null;}
+        }
+        if(newSourceError)console.warn('New mapping unavailable:',newSourceError);
+        activeMappingMode='old';
+        document.getElementById('mappingMode').value='old';
+        document.getElementById('mappingModeStatus').textContent=newSourceError?'New data not ready — Old mapping active':'Original mapping + old FY targets';
 
         const st = document.getElementById("liveStatus");
         const lastLbl = MONTH_NAMES[info.lastMonth] || info.lastMonth;
@@ -857,7 +888,7 @@ function switchTab(tabKey){
 // Format: [ "Sub-Division name", FY target, [aliases...] ]
 // Division target = sum of its sub-division targets.  Proportionate / monthly targets are derived from these.
 const FY_START_YEAR = 2026;
-const SD_TARGETS = {
+let SD_TARGETS = {
     "INDORE CITY": [["EAST", 57028, ["INDORE EAST"]], ["WEST", 43047, ["INDORE WEST"]]],
     "INDORE MFL": [["DEWAS", 23244, []], ["DHAR NORTH", 21810, []], ["DHAR SOUTH", 22096, []], ["INDORE", 19227, []], ["KANNOD", 22957, []], ["KUKSHI", 25827, []], ["MHOW", 18944, []]],
     "KHANDWA": [["BARWAHA", 23450, []], ["BARWANI", 21120, []], ["BURHANPUR", 24310, []], ["KHANDWA NORTH", 21630, []], ["KHANDWA SOUTH", 23870, []], ["KHARGONE EAST", 22540, []], ["KHARGONE WEST", 20550, []]],
@@ -866,8 +897,8 @@ const SD_TARGETS = {
     "SEHORE": [["ASHTA", 34392, []], ["BIAORA", 33890, []], ["RAJGARH", 34092, []], ["SEHORE", 34892, []]],
     "UJJAIN": [["AGAR MALWA", 20407, []], ["SHAJAPUR", 28541, []], ["SHUJALPUR MANDI", 20161, []], ["UJJAIN EAST", 23753, []], ["UJJAIN WEST", 42311, []]]
 };
-const DIV_LABEL = { "INDORE CITY": "Indore City", "INDORE MFL": "Indore Moffusil", "KHANDWA": "Khandwa", "MANDSAUR": "Mandsaur", "RATLAM": "Ratlam", "SEHORE": "Sehore", "UJJAIN": "Ujjain" };
-const DIV_ORDER = Object.keys(SD_TARGETS);
+let DIV_LABEL = { "INDORE CITY": "Indore City", "INDORE MFL": "Indore Moffusil", "KHANDWA": "Khandwa", "MANDSAUR": "Mandsaur", "RATLAM": "Ratlam", "SEHORE": "Sehore", "UJJAIN": "Ujjain" };
+let DIV_ORDER = Object.keys(SD_TARGETS);
 
 // Colour thresholds for the Shortfall report (change here if your rule changes)
 const PROP_GREEN_FROM = 75;       // % Prop Ach  >= this  -> green
@@ -881,7 +912,7 @@ const SD_STOP = new Set(["SD","SUB","DN","DIV","DIVN","DIVISION","SUBDIV","SUBDI
 function normSD(s){
     return String(s == null ? "" : s).toUpperCase().replace(/\./g, "").split(/[^A-Z0-9]+/).filter(t => t && !SD_STOP.has(t)).join(" ");
 }
-const TARGET_INDEX = {};   // divKey -> Map(normalised name/alias -> {name, t})
+let TARGET_INDEX = {};   // divKey -> Map(normalised name/alias -> {name, t})
 Object.keys(SD_TARGETS).forEach(dk => {
     const m = new Map();
     SD_TARGETS[dk].forEach(([name, t, aliases]) => {
@@ -893,11 +924,129 @@ Object.keys(SD_TARGETS).forEach(dk => {
 });
 // Division targets = the "Total" rows of the Excel (official figures).
 // NOTE: in the Excel, sum of sub-division targets differs from these for INDORE MFL (+6) and KHANDWA (-218) - please verify.
-const DIV_TARGET = { "INDORE CITY": 100075, "INDORE MFL": 154111, "KHANDWA": 157252, "MANDSAUR": 127132, "RATLAM": 135992, "SEHORE": 137266, "UJJAIN": 135173 };
+let DIV_TARGET = { "INDORE CITY": 100075, "INDORE MFL": 154111, "KHANDWA": 157252, "MANDSAUR": 127132, "RATLAM": 135992, "SEHORE": 137266, "UJJAIN": 135173 };
+
+// Mapping-specific targets. Old source is preserved verbatim; new source is read live.
+function snapshotTargets(){
+    return {sd:SD_TARGETS, div:DIV_TARGET, labels:DIV_LABEL, order:DIV_ORDER, index:TARGET_INDEX};
+}
+function installTargets(t){
+    SD_TARGETS=t.sd; DIV_TARGET=t.div; DIV_LABEL=t.labels; DIV_ORDER=t.order; TARGET_INDEX=t.index;
+}
+function buildTargetIndex(sd){
+    const out={};
+    for(const [d,entries] of Object.entries(sd)){
+        const idx=new Map();
+        entries.forEach(([name,t,aliases])=>{
+            const obj={name,t}; idx.set(normSD(name),obj);
+            (aliases||[]).forEach(a=>idx.set(normSD(a),obj));
+        });
+        out[d]=idx;
+    }
+    return out;
+}
+function canonicalDivision(v){
+    let s=String(v||'').trim().toUpperCase().replace(/\s+/g,' ');
+    s=s.replace(/\bDIVISION\b/g,'').trim();
+    if(/^INDORE\s*(CITY|CTY)$/.test(s)) return 'INDORE CITY';
+    if(/^INDORE\s*(MFL|MOFUSSIL|MOFUSIL|RURAL)$/.test(s)) return 'INDORE MFL';
+    return s;
+}
+function parseNewTargets(csv){
+    const rows=parseCSV(csv);
+    // Columns may be Division / Sub Division / FY target or Division / SD / APR..MAR.
+    let headerAt=-1, cDiv=-1, cSd=-1, cFY=-1, monthly=[];
+    for(let i=0;i<Math.min(rows.length,25);i++){
+        const h=rows[i].map(normH);
+        const d=h.findIndex(x=>x.includes('DIVISION')&&!x.includes('SUB'));
+        const sd=h.findIndex(x=>x==='SD'||x.includes('SUB DIV')||x.includes('SUBDIV'));
+        if(d<0||sd<0) continue;
+        headerAt=i; cDiv=d; cSd=sd;
+        cFY=h.findIndex(x=>x!==h[d] && (x.includes('ANNUAL')||x.includes('FY TARGET')||x.includes('YEARLY')||x.includes('TOTAL TARGET')||x.includes('NET ADDITION TARGET')||x==='TARGET'||x==='FY'));
+        monthly=h.map((x,j)=>({j,m:monthCode(x)})).filter(x=>x.m && /TARGET|NET|ADDITION|^JAN|^FEB|^MAR|^APR|^MAY|^JUN|^JUL|^AUG|^SEP|^OCT|^NOV|^DEC/.test(h[x.j]));
+        break;
+    }
+    if(headerAt<0) throw new Error('New Target CSV: Division / Sub Division headings nahi mile');
+    const sd={},div={},labels={},totals={},seen=new Set();
+    let lastDiv='';
+    for(let i=headerAt+1;i<rows.length;i++){
+        const r=rows[i]; if(!r || !r.some(x=>String(x).trim()))continue;
+        const rawDiv=String(r[cDiv]||'').trim();
+        const rawSd=String(r[cSd]||'').trim();
+        let d=canonicalDivision(rawDiv);
+        if(d && !/^(TOTAL|GRAND|REGION|INDORE REGION|SUB TOTAL)/i.test(d))lastDiv=d;
+        else d=lastDiv;
+        if(!d || /^(GRAND|REGION|INDORE REGION)/i.test(d))continue;
+        let val='';
+        if(cFY>=0) val=r[cFY];
+        else if(monthly.length>=10) val=monthly.reduce((sum,col)=>sum+toNum(r[col.j]),0);
+        else {
+           // Latest numeric column named annual target when the sheet uses an uncommon header.
+           const h=rows[headerAt].map(normH);
+           const k=h.findIndex((x,j)=>j!==cDiv&&j!==cSd&&/TARGET|ANNUAL|YEAR|TOTAL/.test(x));
+           if(k>=0)val=r[k];
+        }
+        const n=toNum(val);
+        if(!rawSd || /^(TOTAL|DIVISION TOTAL|SUB TOTAL|GRAND TOTAL|REGION TOTAL)$/i.test(rawSd)){
+            if(n && d) totals[d]=n;
+            continue;
+        }
+        const name=rawSd.toUpperCase().replace(/\s+/g,' ').trim();
+        const k=d+'|'+normSD(name);
+        if(seen.has(k))throw new Error('New Target CSV duplicate Sub Division: '+d+' / '+name);
+        seen.add(k);
+        (sd[d] ||= []).push([name,n,[]]);
+        labels[d]=d.replace(/\b\w/g,c=>c.toUpperCase());
+        div[d]=(div[d]||0)+n;
+    }
+    if(!seen.size)throw new Error('New Target CSV mein sub-division target records nahi mile');
+    Object.keys(totals).forEach(d=>{ if(sd[d])div[d]=totals[d]; });
+    // Explicit total rows win when they differ from SD sum, matching old method.
+    return {sd,div,labels,order:Object.keys(sd),index:buildTargetIndex(sd)};
+}
+function validateNewMapping(masterCsv, dataCsv){
+    const map=parseMaster(masterCsv);
+    if(!map.size)throw new Error('New mapping CSV mein office IDs nahi mile');
+    const out=parseData(dataCsv,map);
+    const missing=out.records.filter(r=>!map.has(r.officeId)).length;
+    if(missing)console.warn('New mapping missing '+missing+' POSB office IDs; source row fallback retained.');
+    return out;
+}
+function switchMappingData(mode){
+    activeMappingMode=mode;
+    globalData=modeRecords[mode].records;
+    installTargets(modeTargets[mode]);
+    // Rebuild all division and sub-division choices. Retain selected report period.
+    const saved={};
+    ['sumMonth','offMonth','rnkMonth'].forEach(id=>saved[id]=document.getElementById(id)?.value);
+    const selectedMonths=[...document.querySelectorAll('input[name=cmpMonths]:checked')].map(x=>x.value);
+    initDropdowns();
+    Object.entries(saved).forEach(([id,v])=>{ const el=document.getElementById(id);if(el && [...el.options].some(o=>o.value===v))el.value=v; });
+    if(selectedMonths.length)document.querySelectorAll('input[name=cmpMonths]').forEach(el=>el.checked=selectedMonths.includes(el.value));
+    document.getElementById('mappingMode').value=mode;
+    document.getElementById('mappingModeStatus').textContent=mode==='new'?'New mapping + live SD targets':'Original mapping + old FY targets';
+    // All views read from globalData, so only the visible view needs immediate rendering.
+    const visible=['summary','offices','rankings','compare'].find(k=>!document.getElementById('view'+k[0].toUpperCase()+k.slice(1)).classList.contains('hidden'))||'summary';
+    if(visible==='summary')renderSummaryTable();
+    if(visible==='offices')renderOfficeTable();
+    if(visible==='rankings')renderRankingsTable();
+    if(visible==='compare')renderCompareTable();
+}
+function changeMappingMode(mode){
+    if(mode!=='old' && mode!=='new')return;
+    if(!modeRecords[mode] || !modeTargets[mode]){
+        document.getElementById('mappingMode').value=activeMappingMode;
+        alert('New Mapping load nahi hui: '+(newSourceError||'Please retry after publishing CSV'));
+        return;
+    }
+    if(mode!==activeMappingMode)switchMappingData(mode);
+}
 
 function divKey(d){
     d = String(d == null ? "" : d).toUpperCase().trim();
     if(SD_TARGETS[d]) return d;
+    const canonical=canonicalDivision(d);
+    if(SD_TARGETS[canonical])return canonical;
     if(/CITY/.test(d)) return "INDORE CITY";
     if(/MFL|MOFUSSIL|MOFUSIL/.test(d)) return "INDORE MFL";
     for(const k of Object.keys(SD_TARGETS)){ if(d && (d.includes(k) || k.includes(d))) return k; }
@@ -1037,7 +1186,7 @@ function renderSummaryTable(){
         }
     });
     if(missing.length){
-        warnEl.innerHTML = `⚠️ In ka target nahi mila (target 0 maana gaya): <b>${missing.join(" | ")}</b> — <code>SD_TARGETS</code> mein naam/alias check karein.`;
+        warnEl.textContent = `⚠️ Target missing (0 used) in ${activeMappingMode.toUpperCase()} MAPPING: ${missing.join(" | ")}. Check published target CSV.`;
         warnEl.classList.remove("hidden");
     } else warnEl.classList.add("hidden");
 
@@ -1157,13 +1306,13 @@ function downloadSummaryImage(){
     html2canvas(el, { scale: 2, backgroundColor: "#ffffff", width: el.scrollWidth, windowWidth: el.scrollWidth + 24 }).then(cv => {
         const a = document.createElement("a");
         a.href = cv.toDataURL("image/png");
-        a.download = "POSB_Summary_Report.png";
+        a.download = "POSB_" + activeMappingMode.toUpperCase() + "_Summary_Report.png";
         a.click();
     });
 }
 
 function exportSummaryExcel(){
-    exportTableToExcel("tableSummary", "POSB_Summary_" + document.getElementById("sumViewType").value + ".xlsx");
+    exportTableToExcel("tableSummary", "POSB_" + activeMappingMode.toUpperCase() + "_Summary_" + document.getElementById("sumViewType").value + ".xlsx");
 }
 function exportSummaryPDF(){
     const sel = document.getElementById("sumViewType");
