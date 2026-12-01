@@ -283,7 +283,7 @@
 
     <!-- 3. RANKINGS VIEW -->
     <div id="viewRankings" class="space-y-3 hidden">
-        <div class="bg-white p-3 rounded-xl shadow-sm border border-slate-200 grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-7 gap-2.5 items-end">
+        <div class="bg-white p-3 rounded-xl shadow-sm border border-slate-200 grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5 items-end">
             <div>
                 <label class="block text-[10px] font-bold uppercase text-purple-950 mb-0.5">📅 Target Month / Period</label>
                 <select id="rnkMonth" onchange="renderRankingsTable()" class="ctrl-select font-bold text-purple-950 bg-purple-50"></select>
@@ -291,8 +291,8 @@
             <div>
                 <label class="block text-[10px] font-bold uppercase text-purple-950 mb-0.5">Ranking Group</label>
                 <select id="rnkType" onchange="renderRankingsTable()" class="ctrl-select font-bold text-purple-950">
-                    <option value="top">🏆 Top 20</option>
-                    <option value="bottom">⚠️ Bottom 20</option>
+                    <option value="top">🏆 Top 20 Offices</option>
+                    <option value="bottom">⚠️ Bottom 20 Offices</option>
                 </select>
             </div>
             <div>
@@ -314,17 +314,9 @@
 <div id="rnkSD" class="ms-wrap"></div>
 </div>
 <div>
-<label class="block text-[10px] font-bold uppercase text-purple-950 mb-0.5">🏢 Office Class / Sub-Division</label>
+<label class="block text-[10px] font-bold uppercase text-purple-950 mb-0.5">🏢 Class Filter (Multi)</label>
 <div id="rnkClass" class="ms-wrap"></div>
             </div>
-            <div>
-                <label for="rnkSehore" class="block text-[10px] font-bold uppercase text-purple-950 mb-0.5">Sehore</label>
-                <select id="rnkSehore" onchange="onRankingSehoreChange()" class="ctrl-select font-bold">
-                    <option value="with">With Sehore</option>
-                    <option value="without">Without Sehore</option>
-                </select>
-            </div>
-            <p id="rnkSehoreSource" class="col-span-full text-[11px] text-slate-600" hidden>Sehore uses its original mapping.</p>
         </div>
 
         <div class="bg-white rounded-xl shadow-sm border border-slate-200 overflow-hidden" id="cardRankings">
@@ -337,7 +329,26 @@
             </div>
             <div class="overflow-x-auto p-2">
                 <table class="nil-table" id="tableRankings">
-                    <thead></thead>
+                    <thead>
+                        <tr>
+                            <th rowspan="2" style="width:5%">Rank</th>
+                            <th rowspan="2" style="width:7%">Office ID</th>
+                            <th rowspan="2" style="width:14%;text-align:left">Office Name</th>
+                            <th rowspan="2" style="width:5%">Class</th>
+                            <th rowspan="2" style="width:11%">Sub-Division</th>
+                            <th rowspan="2" style="width:10%">Division</th>
+                            <th colspan="3" id="thRnkCurrentMonth" style="background-color:#d9edf7">Selected Month Data</th>
+                            <th colspan="3" style="background-color:#e2efda">Cumulative (Till Date)</th>
+                        </tr>
+                        <tr>
+                            <th style="background-color:#d9edf7;width:8%">A/C Opened</th>
+                            <th style="background-color:#d9edf7;width:8%">A/C Closed</th>
+                            <th style="background-color:#d9edf7;width:8%">Net Addition</th>
+                            <th style="background-color:#e2efda;width:8%">Cum. Opened</th>
+                            <th style="background-color:#e2efda;width:8%">Cum. Closed</th>
+                            <th style="background-color:#e2efda;width:8%">Cum. Net</th>
+                        </tr>
+                    </thead>
                     <tbody></tbody>
                 </table>
             </div>
@@ -365,22 +376,6 @@
                 <div id="cmpClassWrapper" class="hidden">
                     <label class="block text-[10px] font-bold uppercase text-purple-950 mb-0.5">3. Office Class (Multi)</label>
                     <div id="cmpClass" class="ms-wrap"></div>
-                </div>
-            </div>
-
-            <div class="grid grid-cols-2 gap-2.5 items-end pt-2 border-t border-slate-100">
-                <div>
-                    <label for="cmpSortBy" class="block text-[10px] font-bold uppercase text-purple-950 mb-0.5">Sort By</label>
-                    <select id="cmpSortBy" onchange="renderCompareTable()" class="ctrl-select bg-blue-50 font-bold">
-                        <option value="">Entity Name</option>
-                    </select>
-                </div>
-                <div>
-                    <label for="cmpSortDir" class="block text-[10px] font-bold uppercase text-purple-950 mb-0.5">Sort Direction</label>
-                    <select id="cmpSortDir" onchange="renderCompareTable()" class="ctrl-select">
-                        <option value="asc">Ascending (Low to High)</option>
-                        <option value="desc">Descending (High to Low)</option>
-                    </select>
                 </div>
             </div>
 
@@ -1117,7 +1112,7 @@ function initDropdowns(){
         }).join("");
     }
     
-    const dSelects = ["sumDivision", "offDivision", "cmpDivision"];
+    const dSelects = ["sumDivision", "offDivision", "rnkDivision", "cmpDivision"];
     dSelects.forEach(id => {
         const el = document.getElementById(id);
         if(!el) return;
@@ -1128,7 +1123,6 @@ function initDropdowns(){
         });
     });
     
-    syncRankingScope();
     initMultiFilters(allClasses);
 }
 
@@ -1644,8 +1638,7 @@ function switchMappingData(mode){
         const select = document.getElementById(id);
         if([...select.options].some(option => option.value === value)) select.value = value;
     });
-    msSetItems("offSD", sdItemsFor(document.getElementById("offDivision").value));
-    msSetItems("rnkSD", sdItemsFor(document.getElementById("rnkDivision").value, rankingRecords()));
+    ["off", "rnk"].forEach(prefix => msSetItems(prefix + "SD", sdItemsFor(document.getElementById(prefix + "Division").value)));
     document.querySelectorAll('input[name=cmpMonths]').forEach(input => input.checked = selectedMonths.has(input.value));
     document.getElementById("mappingMode").value = mode;
     const status = document.getElementById("mappingModeStatus");
@@ -2075,79 +2068,35 @@ function msToggleOpen(id){
     document.querySelectorAll(".ms-panel.open").forEach(p => p.classList.remove("open"));
     if(willOpen){ panel.classList.add("open"); const s = panel.querySelector(".ms-search"); if(s) s.focus(); }
 }
-function msSetItems(id, items, preserveSelection = false){
+function msSetItems(id, items){
     const st = MS[id]; if(!st) return;
-    const selected = preserveSelection ? items.filter(item => st.sel.has(item.value)).map(item => item.value) : [];
-    st.items = items; st.sel = new Set(selected); st.filter = "";
+    st.items = items; st.sel.clear(); st.filter = "";
     const s = document.getElementById(id).querySelector(".ms-search"); if(s) s.value = "";
     msRenderList(id); msUpdateBtn(id);
 }
 function msGet(id){ return MS[id] ? [...MS[id].sel] : []; }
 document.addEventListener("click", () => document.querySelectorAll(".ms-panel.open").forEach(p => p.classList.remove("open")));
 
-function sdItemsFor(div, records = globalData){
+function sdItemsFor(div){
     const seen = new Map();
-    records.forEach(r => {
+    globalData.forEach(r => {
         if(div !== "All" && r.division !== div) return;
         const k = r.division + "||" + r.subDivision;
         if(!seen.has(k)) seen.set(k, { value: k, label: div === "All" ? `${r.subDivision} (${r.division})` : r.subDivision, sortKey: r.division + " " + r.subDivision });
     });
     return [...seen.values()].sort((a, b) => a.sortKey.localeCompare(b.sortKey));
 }
-const isSehoreDivision = division => canonicalDivision(division) === "SEHORE";
-let rankingSehoreChoice = null;
-
-function originalSehoreRecords(){
-    return (modeRecords.old?.records || []).filter(record => !record.oldMappingIssue && isSehoreDivision(record.division));
-}
-
-function rankingRecords(){
-    if(document.getElementById("rnkSehore").value === "without"){
-        return globalData.filter(record => !isSehoreDivision(record.division));
-    }
-    if(activeMappingMode === "new" && !globalData.some(record => isSehoreDivision(record.division))){
-        return globalData.concat(originalSehoreRecords());
-    }
-    return globalData;
-}
-
-function syncRankingScope(){
-    const scope = document.getElementById("rnkSehore");
-    scope.value = rankingSehoreChoice ?? (activeMappingMode === "new" ? "without" : "with");
-    const records = rankingRecords();
-    const names = new Set(activeMappingMode === "new" ? DIV_ORDER.filter(divisionInScope) : []);
-    records.forEach(record => { if(record.division) names.add(record.division); });
-    const division = document.getElementById("rnkDivision");
-    const previous = division.value;
-    division.replaceChildren(new Option("All Divisions", "All"),
-        ...[...names].sort().map(name => new Option(name, name)));
-    if(names.has(previous)) division.value = previous;
-    document.getElementById("rnkSehoreSource").hidden =
-        activeMappingMode !== "new" || scope.value !== "with" || !originalSehoreRecords().length;
-    return records;
-}
-
-function onRankingSehoreChange(){
-    rankingSehoreChoice = document.getElementById("rnkSehore").value;
-    const records = syncRankingScope();
-    msSetItems("rnkSD", sdItemsFor(document.getElementById("rnkDivision").value, records), true);
-    renderRankingsTable();
-}
-
 function onDivChange(p){
     const div = document.getElementById(p + "Division").value;
-    const records = p === "rnk" ? rankingRecords() : globalData;
-    msSetItems(p + "SD", sdItemsFor(div, records));
+    msSetItems(p + "SD", sdItemsFor(div));
     if(p === "off") renderOfficeTable(); else renderRankingsTable();
 }
 function initMultiFilters(allClasses){
     const cls = [...allClasses].sort().map(c => ({ value: c, label: c }));
     msInit("offClass", { items: [{ value: SD_MODE, label: "📦 Sub-Division wise (Combined)" }].concat(cls), allLabel: "All Classes", exclusive: SD_MODE, onChange: renderOfficeTable });
     msInit("offSD",    { items: sdItemsFor("All"), allLabel: "All Sub-Divisions", search: true, onChange: renderOfficeTable });
-    const rankClasses = [...new Set([...allClasses, ...originalSehoreRecords().map(record => record.officeClass).filter(Boolean)])]
-        .sort().map(value => ({ value, label: value }));
-    msInit("rnkClass", { items: [{ value: SD_MODE, label: "📦 Sub-Division wise (Combined)" }].concat(rankClasses), allLabel: "All Classes", exclusive: SD_MODE, onChange: renderRankingsTable });
-    msInit("rnkSD",    { items: sdItemsFor(document.getElementById("rnkDivision").value, rankingRecords()), allLabel: "All Sub-Divisions", search: true, onChange: renderRankingsTable });
+    msInit("rnkClass", { items: cls, allLabel: "All Classes", onChange: renderRankingsTable });
+    msInit("rnkSD",    { items: sdItemsFor("All"), allLabel: "All Sub-Divisions", search: true, onChange: renderRankingsTable });
     msInit("cmpClass", { items: cls, allLabel: "All Classes", onChange: renderCompareTable });
 }
 
@@ -2383,32 +2332,13 @@ function renderRankingsTable(){
     const selClassArr = msGet("rnkClass");
     const selSdSet = new Set(msGet("rnkSD"));
 
-    const sdMode = selClassArr.includes(SD_MODE);
-    const officeHeaders = sdMode ? "" :
-        '<th rowspan="2" style="width:7%">Office ID</th><th rowspan="2" style="width:14%;text-align:left">Office Name</th><th rowspan="2" style="width:5%">Class</th>';
-    const table = document.getElementById("tableRankings");
-    table.tHead.innerHTML = `
-        <tr>
-            <th rowspan="2" style="width:5%">Rank</th>${officeHeaders}
-            <th rowspan="2" style="width:11%">Sub-Division</th>
-            <th rowspan="2" style="width:10%">Division</th>
-            <th colspan="3" style="background-color:#d9edf7">${msEsc(periodLabel(selM))} Data</th>
-            <th colspan="3" style="background-color:#e2efda">Cumulative (Till Date)</th>
-        </tr>
-        <tr>
-            <th style="background-color:#d9edf7">A/C Opened</th>
-            <th style="background-color:#d9edf7">A/C Closed</th>
-            <th style="background-color:#d9edf7">Net Addition</th>
-            <th style="background-color:#e2efda">Cum. Opened</th>
-            <th style="background-color:#e2efda">Cum. Closed</th>
-            <th style="background-color:#e2efda">Cum. Net</th>
-        </tr>`;
+    document.getElementById("thRnkCurrentMonth").textContent = `${periodLabel(selM)} Data`;
 
-    let filtered = rankingRecords();
+    let filtered = globalData;
     if(selDiv !== "All") filtered = filtered.filter(r => r.division === selDiv);
     if(selSdSet.size) filtered = filtered.filter(r => selSdSet.has(r.division + "||" + r.subDivision));
-    if(!sdMode && selClassArr.length) filtered = filtered.filter(r => selClassArr.includes(r.officeClass));
-    filtered = sdMode ? buildSDAgg(filtered) : filtered.slice();
+    if(selClassArr.length) filtered = filtered.filter(r => selClassArr.includes(r.officeClass));
+    filtered = filtered.slice();
 
     filtered.sort((a,b) => {
         const vA = getPD(a, selM)[metric];
@@ -2417,24 +2347,22 @@ function renderRankingsTable(){
     });
 
     const sliced = filtered.slice(0, 20);
-    const tbody = table.tBodies[0];
+    const tbody = document.querySelector("#tableRankings tbody");
     if(!sliced.length){
-        tbody.innerHTML = `<tr><td colspan="${sdMode ? 9 : 12}" class="py-8 text-slate-400">No ranking records.</td></tr>`;
+        tbody.innerHTML = '<tr><td colspan="12" class="py-8 text-slate-400">No ranking records.</td></tr>';
         return;
     }
 
     tbody.innerHTML = sliced.map((item, i) => {
         const md = getPD(item, selM);
-        const officeCells = sdMode ? "" : `
-            <td class="font-mono font-bold text-purple-950">${msEsc(item.officeId)}</td>
-            <td class="text-left font-semibold">${msEsc(item.officeName)}</td>
-            <td><span class="bg-purple-100 text-purple-950 px-1.5 py-0.5 rounded font-bold text-[10px]">${msEsc(item.officeClass)}</span></td>`;
         return `
             <tr class="hover:bg-slate-50 border-b border-slate-100">
                 <td class="font-extrabold ${rType==='top'?'text-emerald-800':'text-rose-800'}">#${i+1}</td>
-                ${officeCells}
-                <td class="${sdMode ? "font-semibold text-left" : ""}">${msEsc(item.subDivision)}</td>
-                <td>${msEsc(item.division)}</td>
+                <td class="font-mono font-bold text-purple-950">${item.officeId}</td>
+                <td class="text-left font-semibold">${msEsc(item.officeName)}</td>
+                <td><span class="bg-purple-100 text-purple-950 px-1.5 py-0.5 rounded font-bold text-[10px]">${item.officeClass}</span></td>
+                <td>${item.subDivision}</td>
+                <td>${item.division}</td>
                 <td class="font-bold bg-blue-50/20">${md.open.toLocaleString("en-IN")}</td>
                 <td class="font-semibold bg-blue-50/20 text-slate-500">${md.close.toLocaleString("en-IN")}</td>
                 <td class="bg-blue-50/40">${formatNet(md.net)}</td>
@@ -2453,31 +2381,6 @@ function onCmpLevelChange(){
     renderCompareTable();
 }
 
-function compareSortSelection(level, periods, metrics){
-    const select = document.getElementById("cmpSortBy");
-    const previous = select.value;
-    const [metric, period] = previous.split("|");
-    const sortable = metrics.filter(key => key !== "short" || level !== "office");
-    const options = [new Option("Entity Name", "")];
-    for(const key of sortable){
-        if(!periods.length) break;
-        const group = document.createElement("optgroup");
-        group.label = METRIC_LABELS[key];
-        for(const p of periods) group.appendChild(new Option(`${METRIC_LABELS[key]} · ${periodLabel(p)}`, `${key}|${p}`));
-        options.push(group);
-    }
-    select.replaceChildren(...options);
-    if(sortable.includes(metric) && periods.includes(period)) select.value = previous;
-    return select.value.split("|");
-}
-
-function compareMetricValue(item, metric, period, level){
-    if(metric !== "short") return item.data[period][metric];
-    if(item.fy == null) return null;
-    const sd = level === "subdivision" ? item.sd : "";
-    return item.data[period].net - posbPeriodTarget(item.div, sd, periodDefs[period].months, item.fy);
-}
-
 function renderCompareTable(){
     const lvl = document.getElementById("cmpLevel").value;
     const selDiv = document.getElementById("cmpDivision").value;
@@ -2486,8 +2389,6 @@ function renderCompareTable(){
     
     const cMonths = Array.from(document.querySelectorAll("input[name='cmpMonths']:checked")).map(cb => cb.value);
     const cMetrics = Array.from(document.querySelectorAll("input[name='cmpMetric']:checked")).map(cb => cb.value);
-    const [sortMetric, sortPeriod] = compareSortSelection(lvl, cMonths, cMetrics);
-    const sortDirection = document.getElementById("cmpSortDir").value === "desc" ? -1 : 1;
     
     const thead = document.querySelector("#tableCompare thead");
     const tbody = document.querySelector("#tableCompare tbody");
@@ -2551,15 +2452,6 @@ function renderCompareTable(){
     }
 
     const keys = Object.keys(map).sort();
-    if(sortMetric){
-        const values = new Map(keys.map(key => [key, compareMetricValue(map[key], sortMetric, sortPeriod, lvl)]));
-        keys.sort((a,b) => {
-            const left = values.get(a), right = values.get(b);
-            if(left == null) return right == null ? 0 : 1;
-            if(right == null) return -1;
-            return (left - right) * sortDirection;
-        });
-    } else if(sortDirection < 0) keys.reverse();
     const tot = Object.fromEntries(cMonths.map(month => [month, { open: 0, close: 0, net: 0 }]));
     keys.forEach(key => cMonths.forEach(month => {
         const data = map[key].data[month];
@@ -2587,9 +2479,14 @@ function renderCompareTable(){
         let metricCells = "";
         cMetrics.forEach(metric => {
             cMonths.forEach(m => {
-                const val = compareMetricValue(item, metric, m, lvl);
-                if(val == null) metricCells += '<td class="text-slate-400">-</td>';
-                else if(metric === "net" || metric === "short") metricCells += `<td>${formatNet(val)}</td>`;
+                if(metric === "short"){
+                    const sd = lvl === "subdivision" ? item.sd : "";
+                    const sv = item.fy == null ? null : item.data[m].net - posbPeriodTarget(item.div, sd, periodDefs[m].months, item.fy);
+                    metricCells += sv == null ? `<td class="text-slate-400">-</td>` : `<td>${formatNet(sv)}</td>`;
+                    return;
+                }
+                const val = item.data[m][metric] || 0;
+                if(metric === "net") metricCells += `<td>${formatNet(val)}</td>`;
                 else metricCells += `<td class="font-bold">${val.toLocaleString("en-IN")}</td>`;
             });
         });
