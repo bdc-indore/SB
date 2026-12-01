@@ -1,4 +1,4 @@
-<!doctype html>
+ <!doctype html>
 <html lang="en">
 <head>
     <meta charset="UTF-8">
@@ -100,15 +100,7 @@
             <option value="old">OLD MAPPING</option><option value="new">NEW MAPPING</option>
           </select>
         </div>
-        <div id="sehoreFilter" class="hidden">
-          <label for="newSehore" class="sr-only">Sehore</label>
-          <select id="newSehore" onchange="switchMappingData('new')" class="text-slate-900 bg-white rounded-md px-3 py-1.5 text-xs font-extrabold cursor-pointer">
-            <option value="without">Without Sehore</option>
-            <option value="with">With Sehore</option>
-          </select>
-        </div>
         <button type="button" onclick="openMappingSettings()" class="bg-white text-purple-950 rounded-md px-3 py-1.5 text-xs font-extrabold">Settings</button>
-        <button type="button" onclick="openPosbExport()" class="rounded-md bg-rose-800 text-white px-3 py-1.5 text-xs font-extrabold">PPT / PDF</button>
         <span id="mappingModeStatus" class="text-[10px] text-purple-100"></span>
             <span id="liveStatus" class="bg-emerald-600 text-white text-[11px] px-3 py-1 rounded-full font-bold shadow flex items-center gap-1.5">
                 <span class="w-1.5 h-1.5 rounded-full bg-white animate-pulse"></span> Connecting...
@@ -147,21 +139,10 @@
         <button onclick="document.getElementById('initialLoader').classList.remove('hidden');document.getElementById('initialLoader').style.opacity='1';initApp()" class="bg-rose-700 hover:bg-rose-800 text-white text-xs font-bold px-3 py-1.5 rounded-lg cursor-pointer">🔄 Retry</button>
     </div>
 
-    <section id="mappingReconciliation" hidden aria-labelledby="mappingReconciliationTitle" class="bg-white rounded-xl border border-slate-300 shadow-sm overflow-hidden">
-        <div class="px-3 py-2 border-b border-slate-200">
-            <h2 id="mappingReconciliationTitle" class="text-sm font-bold text-slate-900">Spreadsheet vs Report Totals</h2>
-            <p id="mappingReconciliationStatus" role="status" class="text-xs font-semibold mt-1"></p>
-            <p class="text-[11px] text-slate-600 mt-1">Difference = Spreadsheet Total − Report Total. Match status accounts for Sehore, division and office-class filters.</p>
-        </div>
-        <div class="overflow-x-auto">
-            <table class="nil-table">
-                <thead>
-                    <tr><th scope="col">Period</th><th scope="col">Metric</th><th scope="col">Spreadsheet Total</th><th scope="col">Excluded by Filters</th><th scope="col">Report Total</th><th scope="col">Difference</th><th scope="col">Difference After Filters</th><th scope="col">Status</th></tr>
-                </thead>
-                <tbody id="mappingReconciliationBody"></tbody>
-            </table>
-        </div>
-    </section>
+    <div id="mappingSummary" hidden class="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs">
+        <span id="mappingSummaryText" role="status"></span>
+        <button type="button" id="mappingSummaryLink" onclick="openMappingSettings()" hidden class="font-semibold text-purple-800 underline">See Settings</button>
+    </div>
 
     <!-- 1. SUMMARY VIEW -->
     <div id="viewSummary" class="space-y-3">
@@ -189,7 +170,6 @@
             </div>
         </div>
 
-        <div id="sumTargetWarn" class="hidden bg-amber-50 border border-amber-300 text-amber-900 rounded-xl px-3 py-2 text-[11px]"></div>
 
         <div class="bg-white rounded-xl shadow-sm border border-slate-200 overflow-hidden" id="cardSummary">
             <div class="report-header px-4 py-2.5 flex flex-col sm:flex-row justify-between items-start sm:items-center gap-2">
@@ -198,6 +178,8 @@
                     <p id="sumTableSub" class="text-[10px] text-purple-200"></p>
                 </div>
                 <div class="flex items-center gap-1.5 flex-wrap">
+                    <button type="button" onclick="openPosbExport()" class="rounded-md bg-rose-800 text-white px-3 py-1.5 text-xs font-extrabold">PPT / PDF</button>
+                    <button type="button" onclick="refreshPosbSheet(this)" class="rounded-md bg-purple-700 text-white px-3 py-1.5 text-xs font-bold disabled:opacity-50">Refresh Sheet</button>
                     <button onclick='exportSummaryExcel()' class="bg-emerald-700 hover:bg-emerald-800 text-white text-[11px] font-semibold px-2 py-1 rounded shadow cursor-pointer">📥 Excel</button>
                     <button onclick='exportSummaryPDF()' class="bg-rose-800 hover:bg-rose-900 text-white text-[11px] font-semibold px-2 py-1 rounded shadow cursor-pointer">📄 PDF</button>
                     <button onclick='downloadSummaryImage()' class="bg-sky-700 hover:bg-sky-800 text-white text-[11px] font-semibold px-2 py-1 rounded shadow cursor-pointer">🖼️ Image</button>
@@ -486,12 +468,9 @@
     </div>
     <div class="p-4 space-y-4">
         <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 text-xs">
-            <label class="font-bold">Month<select id="posbExportMonth" class="ctrl-select w-full"></select></label>
+            <label class="font-bold">Month / Period<select id="posbExportPeriod" class="ctrl-select w-full"></select></label>
             <label class="font-bold">Division<select id="posbExportDivision" class="ctrl-select w-full" onchange="updatePosbExportSubdivisions()"></select></label>
             <label class="font-bold">Sub-Division<select id="posbExportSD" class="ctrl-select w-full"></select></label>
-            <label class="font-bold">Ranking / BO Summary Period<select id="posbExportPeriod" class="ctrl-select w-full">
-                <option value="month">Selected Month</option><option value="fy">Cumulative Till Selected Month</option>
-            </select></label>
         </div>
         <div>
             <div class="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 pb-2">
@@ -514,10 +493,26 @@
         <button type="button" onclick="document.getElementById('mappingSettings').close()" class="rounded px-2 py-1 text-xs font-bold bg-purple-950 text-white">Close</button>
     </div>
     <div class="p-4">
+    <section id="mappingReconciliation" hidden aria-labelledby="mappingReconciliationTitle" class="bg-white rounded-xl border border-slate-300 shadow-sm overflow-hidden">
+        <div class="px-3 py-2 border-b border-slate-200">
+            <h2 id="mappingReconciliationTitle" class="text-sm font-bold text-slate-900">Uploaded vs System Calculated</h2>
+            <p id="mappingReconciliationStatus" role="status" class="text-xs font-semibold mt-1"></p>
+            <p class="text-[11px] text-slate-600 mt-1">Difference = Uploaded Total − System Calculated. New Mapping excludes Sehore from both totals.</p>
+        </div>
+        <div class="overflow-x-auto">
+            <table class="nil-table">
+                <thead>
+                    <tr><th scope="col">Period</th><th scope="col">Metric</th><th scope="col">Uploaded Total</th><th scope="col">Excluded by Filters</th><th scope="col">System Calculated</th><th scope="col">Difference</th><th scope="col">Difference After Filters</th><th scope="col">Status</th></tr>
+                </thead>
+                <tbody id="mappingReconciliationBody"></tbody>
+            </table>
+        </div>
+    </section>
+        <p id="mappingTargetIssues" hidden class="mt-2 mb-2 rounded border border-amber-200 bg-amber-50 p-2 text-xs text-amber-900"></p>
         <details class="rounded border border-slate-200" open>
             <summary class="cursor-pointer px-3 py-2 text-sm font-bold bg-purple-50 text-purple-950">Error Compilation <span id="mappingErrorCount" class="font-medium"></span></summary>
             <div class="p-3 space-y-3">
-                <p class="text-xs text-slate-600">Corrections apply to New Mapping and are saved in this browser.</p>
+                <p id="mappingCorrectionHint" class="text-xs text-slate-600">Corrections apply to New Mapping and are saved in this browser.</p>
                 <p id="mappingCorrectionStatus" role="status" class="text-xs font-semibold text-purple-950"></p>
                 <div class="overflow-x-auto">
                     <table class="nil-table">
@@ -573,6 +568,7 @@ const URL_DATA = "https://docs.google.com/spreadsheets/d/e/2PACX-1vStevNQAAnFwO7
 const URL_NEW_MASTER = "https://docs.google.com/spreadsheets/d/e/2PACX-1vRP3rmfLuC9UGx2dgIi2yr7uCNsp-cnJfH0a1zCfDF6YuWlDMsNudN0fr3EtY2EResEpVeDKohUs7AF/pub?gid=2145700546&single=true&output=csv";
 const URL_NEW_TARGET = "https://docs.google.com/spreadsheets/d/e/2PACX-1vRP3rmfLuC9UGx2dgIi2yr7uCNsp-cnJfH0a1zCfDF6YuWlDMsNudN0fr3EtY2EResEpVeDKohUs7AF/pub?gid=444410831&single=true&output=csv";
 const URL_MASTER = "https://docs.google.com/spreadsheets/d/e/2PACX-1vRP3rmfLuC9UGx2dgIi2yr7uCNsp-cnJfH0a1zCfDF6YuWlDMsNudN0fr3EtY2EResEpVeDKohUs7AF/pub?gid=0&single=true&output=csv";
+const URL_OLD_POSB_MASTER = "https://docs.google.com/spreadsheets/d/e/2PACX-1vRP3rmfLuC9UGx2dgIi2yr7uCNsp-cnJfH0a1zCfDF6YuWlDMsNudN0fr3EtY2EResEpVeDKohUs7AF/pub?gid=1174909288&single=true&output=csv";
 
 let globalData = [];
 let activeMappingMode = "old";
@@ -621,6 +617,14 @@ function buildPeriods(){
     if(sepIdx >= 0 && lastM !== "SEP"){
         periodDefs.CUM_SEP = { key: "CUM_SEP", label: `Cumulative till September (${firstName} - September)`, short: "Cum. till Sep", months: availableMonths.slice(0, sepIdx + 1), special: true };
         periodOrder.push("CUM_SEP");
+    }
+    if(availableMonths.length > 1){
+        const previousMonths = availableMonths.slice(0,-1);
+        const previous = previousMonths.at(-1);
+        const key = "CUM_PREV";
+        periodDefs[key] = { key, label: "Cumulative to previous month (" + firstName + " to " + MONTH_BASE[previous] + ")",
+            short: "Cum. to " + MON3[previous], months: previousMonths, special: true };
+        periodOrder.push(key);
     }
     // Cumulative till date (Apr .. latest month, up to the date in cell A1)
     const lastDay = dataRanges[lastM]?.split("-")[1];
@@ -687,7 +691,8 @@ const cleanId = v => String(v == null ? "" : v).trim().replace(/\.0+$/, "").repl
 const toNum = v => { const n = Number(String(v == null ? "" : v).replace(/,/g, "").trim()); return isFinite(n) ? n : 0; };
 
 function monthCode(v){
-    const m = String(v == null ? "" : v).toUpperCase().match(/\b(JAN|FEB|MAR|APR|MAY|JUN|JUL|AUG|SEP|OCT|NOV|DEC)/);
+    const text = String(v ?? "").trim().toUpperCase();
+    const m = text.match(/\b(JAN|FEB|MAR|APR|MAY|JUN|JUL|AUG|SEP|OCT|NOV|DEC)/);
     return m ? m[1] : "";
 }
 function metricOf(h){
@@ -756,15 +761,18 @@ function parseMaster(csv, preferNew = false){
     if(hIdx >= 0){
         const H = rows[hIdx].map(normH);
         const f = fn => H.findIndex(fn);
-        const divisionColumn = h => h.includes("DIV") && !h.includes("SUB") && !/\bS ?D\b/.test(h);
-        const subdivisionColumn = h => /\bS ?D\b/.test(h) || h.includes("SUB DIV") || h.includes("SUBDIV");
-        const mappedColumn = predicate => {
-            const preferred = preferNew ? f(h => predicate(h) && /\b(NEW|RDN)\b/.test(h)) : -1;
-            return preferred >= 0 ? preferred : f(predicate);
+        const divisionColumn = /^(?:NAME OF )?(?:POSTAL )?(?:DIVISION|DIVN|DIV)(?: NAME)?$/;
+        const subdivisionColumn = /^(?:NAME OF )?(?:SUB ?DIVISION|SUB ?DIV|SUB ?DN|S ?D)(?: NAME)?$/;
+        const mappedColumn = pattern => {
+            const preferred = preferNew ? /\b(NEW|RDN)\b/ : /\b(OLD|RD)\b/;
+            const match = h => pattern.test(h.replace(/\b(?:OLD|NEW|RD|RDN)\b/g, "").replace(/[()]/g, "").trim().replace(/\s+/g," "));
+            const specific = f(h => match(h) && preferred.test(h));
+            const unmarked = f(h => pattern.test(h));
+            return specific >= 0 ? specific : unmarked;
         };
         columns = idColumns(H);
         c = {
-            name: f(h => !h.includes("DIV") && h.includes("NAME")),
+            name: f(h => /^(?:OFFICE NAME|NAME OF OFFICE|FACILITY NAME|BO NAME|NAME)$/.test(h)),
             cls:  f(h => h.includes("CLASS") || h === "TYPE"),
             sd:   mappedColumn(subdivisionColumn),
             div:  mappedColumn(divisionColumn)
@@ -813,18 +821,51 @@ function parseData(csv, master){
     if(hIdx < 0) throw new Error("Data sheet mein Office ID, BO ID ya SOL ID column nahi mila");
 
     const H = rows[hIdx].map(normH);
-    const monthRow = hIdx > 0 ? rows[hIdx - 1] : [];
+    const monthRows = rows.slice(0,hIdx).reverse();
+    const monthLabel = text => {
+        const named = monthCode(text);
+        if(named) return named;
+        const raw = String(text ?? "").trim();
+        const date = datedSheetCutoff(raw);
+        const yearMonth = raw.match(/^(?:20\d{2})[-/.](0?[1-9]|1[0-2])$/);
+        const monthYear = raw.match(/^(0?[1-9]|1[0-2])[-/.](?:20\d{2})$/);
+        const month = date?.month || Number(yearMonth?.[1] || monthYear?.[1]);
+        return FY_ORDER.find(code => CAL_NUM[code] === month) || "";
+    };
+
+    // Recover one unlabeled Open/Close/Net triplet when the sheet cutoff supplies its month.
+    const dated = datedSheetCutoff(rows[0]?.[0]);
+    const columnLabels = H.map((header,j) => {
+        const topCell = j === 0 ? "" : monthRows.map(row => String(row[j] ?? "").trim()).find(label => monthLabel(label)) || "";
+        return { code:monthLabel(header) || monthLabel(topCell), topCell };
+    });
+    const cutoffMonth = dated && FY_ORDER.find(code => CAL_NUM[code] === dated.month && yearOfM(code) === dated.year);
+    let inferredStart = -1;
+    if(cutoffMonth && !columnLabels.some((label,i) => label.code === cutoffMonth && metricOf(H[i]))){
+        const lastNamed = columnLabels.reduce((last,label,i) => label.code && metricOf(H[i]) ? i : last,-1);
+        const trailing = H.map((header,i) => [i,metricOf(header)]).filter(([i,metric]) => i>lastNamed && metric);
+        if(lastNamed>=0 && trailing.length>=3){
+            const triplet = trailing.slice(-3);
+            if(triplet.map(([,metric])=>metric).join() === "open,close,net" &&
+                FY_ORDER.indexOf(columnLabels[lastNamed].code) < FY_ORDER.indexOf(cutoffMonth)){
+                const closers = trailing.slice(0,-3);
+                if(!closers.length || closers.map(([,metric])=>metric).join() === "close,net" ||
+                    closers.map(([,metric])=>metric).join() === "net"){
+                    inferredStart = triplet[0][0];
+                }
+            }
+        }
+    }
 
     // ---- map every metric column to (month, metric) ----
     const colMap = [], rangeByMonth = {};
     let headerMonth = "";
     for(let j = 0; j < H.length; j++){
-        const topCell = String(monthRow[j] == null ? "" : monthRow[j]).trim();
-        let mc = monthCode(topCell);
-        if(!mc) mc = monthCode(H[j]);                    // old style: month inside the header itself
-        if(!mc && topCell === "" && headerMonth) mc = headerMonth;   // merged month cell -> carry forward
-        if(mc) headerMonth = mc;
         const metric = metricOf(H[j]);
+        const {code,topCell} = columnLabels[j];
+        let mc = j === inferredStart ? cutoffMonth : code;
+        if(!mc && metric) mc = headerMonth;
+        if(mc) headerMonth = mc;
         if(!metric || !mc) continue;
         colMap.push({ col: j, month: mc, metric });
         const br = topCell.match(/\(\s*(\d{1,2})\s*[-\u2013]\s*(\d{1,2})\s*\)/);
@@ -839,7 +880,6 @@ function parseData(csv, master){
     const columns = idColumns(H);
     const nameCol = H.findIndex(h => /OFFICE NAME|FACILITY NAME|BO NAME|SOL NAME|^NAME$/.test(h));
     const clsCol  = H.findIndex(h => h === "CLASS");
-    const sdCol   = H.findIndex(h => h.includes("SUB DIV"));
     const sourceDivCol = H.findIndex(h => /SOURCE DIV|UPLOAD.*DIV|FILE DIV|ORIGINAL DIV/.test(h));
     const divCol = H.findIndex((h, col) => col !== sourceDivCol && h.includes("DIVISION") && !h.includes("SUB"));
 
@@ -852,21 +892,26 @@ function parseData(csv, master){
         if(!primary) continue;
         const id = primary.id;
 
-        const m = master.get(id);
+        const m = identifiers.find(identifier => identifier.type === "Office ID") ? master.get(id) : null;
         const sheetDiv = divCol >= 0 ? String(r[divCol] || "").trim().toUpperCase() : "";
-        const sheetSd  = sdCol  >= 0 ? String(r[sdCol]  || "").trim().toUpperCase() : "";
         const sheetCls = clsCol >= 0 ? String(r[clsCol] || "").trim().toUpperCase() : "";
         const sheetName = nameCol >= 0 ? String(r[nameCol] || "").trim() : "";
-        if(!m) unmapped++;
+        const oldDivision = canonicalDivision(m?.div);
+        const oldSD = m?.sd || "";
+        const oldMappingIssue = !m ? "Office ID missing from Old Mapping sheets" :
+            !validOldDivision(oldDivision) || !validOfficeSubdivision(oldSD) ? "Old Mapping Division or Sub-Division missing or invalid" : "";
+        if(oldMappingIssue) unmapped++;
 
         const rec = {
             officeId: id,
             identifiers,
             sourceName: sheetName,
             sourceDivision: String(r[sourceDivCol] || "").trim() || sheetDiv,
+            sourceDataDivision: sheetDiv,
+            oldMappingIssue,
             officeName: (m && m.name) || sheetName || `Office ${id}`,
-            division:   (m && m.div)  || sheetDiv || "OTHER DIVISION",
-            subDivision:(m && m.sd)   || sheetSd  || "OTHER SD",
+            division: oldMappingIssue ? "UNMAPPED OFFICE" : oldDivision,
+            subDivision: oldMappingIssue ? "UNMAPPED SD" : oldTargetSubdivision(oldDivision, oldSD),
             officeClass:(m && m.cls)  || sheetCls || "SO",
             monthlyData: {}, cumulative: { open: 0, close: 0, net: 0 }
         };
@@ -894,7 +939,6 @@ function parseData(csv, master){
 
     const lastMonth = months.at(-1), ranges = {};
     const a1 = rows[0]?.[0];
-    const dated = datedSheetCutoff(a1);
     for(const month of months){
         const datedForMonth = dated && dated.year === yearOfM(month) && dated.month === CAL_NUM[month];
         let range = rangeByMonth[month];
@@ -910,12 +954,31 @@ function parseData(csv, master){
     return { records, months, ranges, lastMonth, unmapped };
 }
 
-function processDualCSV(masterCsv, dataCsv){
-    const master = parseMaster(masterCsv);
-    if(!master.size) throw new Error("Master sheet (Office ID -> Division) khali hai ya format alag hai");
+function validOldDivision(division){
+    return Object.hasOwn(OLD_DIVISIONS, division) || /^(?:INDORE )?RMS$|^ID$/.test(division);
+}
+function validOfficeSubdivision(sd){
+    return Boolean(sd) && !/^(?:B[. ]?O|S[. ]?O|H[. ]?O|NDC|NSH|CLASS)\\.?$/i.test(sd);
+}
+function oldTargetSubdivision(division, sd){
+    const index = OLD_TARGET_INDEX[division];
+    return index?.get(normSD(sd))?.name || sd;
+}
+function processDualCSV(masterCsv, dataCsv, alternativeCsv){
+    if(!masterCsv && !alternativeCsv) throw new Error("Old Mapping sheets could not be loaded.");
+    const master = new Map();
+    for(const csv of [alternativeCsv, masterCsv]){
+        if(!csv) continue;
+        for(const [id,entry] of parseMaster(csv)){
+            if(entry.type !== "Office ID") continue;
+            if(!master.has(id) || (validOldDivision(canonicalDivision(entry.div)) && validOfficeSubdivision(entry.sd))){
+                master.set(id, entry);
+            }
+        }
+    }
+    if(!master.size) throw new Error("No Office IDs found in the Old Mapping sheets.");
     const out = parseData(dataCsv, master);
-
-    globalData = out.records;
+    globalData = out.records.filter(record => !record.oldMappingIssue);
     availableMonths = out.months;
     dataRanges = out.ranges;
     MONTH_NAMES = {...MONTH_BASE};
@@ -933,21 +996,28 @@ function showError(msg){
     document.getElementById("errorBannerMsg").textContent = msg;
 }
 
-async function initApp(){
+async function refreshPosbSheet(button){
+    button.disabled = true;
+    try { await initApp(activeMappingMode); }
+    finally { button.disabled = false; }
+}
+async function initApp(preferredMode = "old"){
+    document.getElementById("mappingSummary").hidden = true;
     document.getElementById("mappingReconciliation").hidden = true;
     const banner = document.getElementById("errorBanner");
     if(banner) banner.classList.add("hidden");
     try {
         document.getElementById("loadingSubtext").textContent = "Fetching Master Mapping + POSB Data...";
-        const [masterCsv, dataCsv, newMapResult, newTargetResult] = await Promise.all([
-            fetchCsv(URL_MASTER, "Old Master Mapping"),
+        const [masterCsv, oldPosbMasterCsv, dataCsv, newMapResult, newTargetResult] = await Promise.all([
+            fetchCsv(URL_MASTER, "Old Master Mapping").catch(() => null),
+            fetchCsv(URL_OLD_POSB_MASTER, "Old POSB Office Mapping").catch(() => null),
             fetchCsv(URL_DATA, "POSB Data"),
             fetchCsv(URL_NEW_MASTER, "New Office Mapping").then(value=>({value}),error=>({error})),
             fetchCsv(URL_NEW_TARGET, "New Sub Division Targets").then(value=>({value}),error=>({error}))
         ]);
 
         document.getElementById("loadingSubtext").textContent = "Building Old / New Mapping...";
-        const info = processDualCSV(masterCsv, dataCsv);
+        const info = processDualCSV(masterCsv, dataCsv, oldPosbMasterCsv);
         modeRecords.old=info;
         modeTargets.old ||= snapshotTargets();
         installTargets(modeTargets.old);
@@ -974,7 +1044,6 @@ async function initApp(){
             }
             rebuildNewMapping();
         }
-        document.getElementById("sehoreFilter").classList.add("hidden");
         activeMappingMode='old';
         document.getElementById('mappingMode').value='old';
         document.getElementById('mappingModeStatus').textContent=newSourceError?'New data not ready — Old mapping active':'Original mapping + old FY targets';
@@ -986,7 +1055,8 @@ async function initApp(){
         st.title = globalData.length + " offices loaded" + (info.unmapped ? " | " + info.unmapped + " offices master sheet mein nahi mile (data sheet ka division use hua)" : "");
 
         initDropdowns();
-        changeSummaryReportType();
+        if(preferredMode === "new" && modeRecords.new) switchMappingData("new");
+        else changeSummaryReportType();
     } catch(err){
         console.error("Initialization Error:", err);
         const st = document.getElementById("liveStatus");
@@ -1072,7 +1142,8 @@ function switchTab(tabKey){
         }
         if(view) view.classList.toggle("hidden", !isTarget);
     });
-    if(activeMappingMode !== "new" || (tabKey !== "summary" && tabKey !== "compare")){
+    if(tabKey !== "summary" && tabKey !== "compare"){
+        document.getElementById("mappingSummary").hidden = true;
         document.getElementById("mappingReconciliation").hidden = true;
     }
     requestAnimationFrame(() => {
@@ -1085,47 +1156,57 @@ function switchTab(tabKey){
 
 function renderMappingReconciliation(reportTotals, includedRecords){
     const panel = document.getElementById("mappingReconciliation");
+    const summary = document.getElementById("mappingSummary");
     const periods = Object.keys(reportTotals);
-    panel.hidden = activeMappingMode !== "new" || !periods.length;
+    panel.hidden = summary.hidden = !periods.length;
     if(panel.hidden) return;
 
+    const mode = modeRecords[activeMappingMode];
+    const newMode = activeMappingMode === "new";
+    const uploaded = newMode ? mode.uploaded : mode.records;
     const included = new Set(includedRecords);
-    const excluded = modeRecords.new.records.filter(record => !included.has(record));
+    const excluded = (newMode ? mode.records : mode.records.filter(record => !record.oldMappingIssue))
+        .filter(record => !included.has(record));
     const metrics = ["open", "close", "net"];
     const format = value => value.toLocaleString("en-IN");
+    const scope = newMode ? " Without Sehore" : "";
+    const compact = [];
     let hasMismatch = false;
-    const rows = periods.map(period => {
-        const spreadsheet = { open: 0, close: 0, net: 0 };
-        const filteredOut = { open: 0, close: 0, net: 0 };
-        for(const record of modeRecords.old.records){
+    const rows = periods.flatMap(period => {
+        const source = { open: 0, close: 0, net: 0 };
+        const omitted = { open: 0, close: 0, net: 0 };
+        for(const record of uploaded){
             const data = getPD(record, period);
-            for(const metric of metrics) spreadsheet[metric] += data[metric];
+            for(const metric of metrics) source[metric] += data[metric];
         }
         for(const record of excluded){
             const data = getPD(record, period);
-            for(const metric of metrics) filteredOut[metric] += data[metric];
+            for(const metric of metrics) omitted[metric] += data[metric];
         }
+        const calculated = reportTotals[period];
+        const adjusted = Object.fromEntries(metrics.map(metric => [metric, source[metric] - omitted[metric]]));
+        const matches = metrics.every(metric => adjusted[metric] === calculated[metric]);
+        if(!matches) hasMismatch = true;
+        compact.push(periodLabel(period) + " · Account Open: Upload " + format(adjusted.open) + " / Calculated " + format(calculated.open) +
+            " · Account Close: Upload " + format(adjusted.close) + " / Calculated " + format(calculated.close) +
+            " · " + (matches ? "No mismatch" : "Mismatch") + scope);
         return metrics.map(metric => {
-            const reported = reportTotals[period][metric];
-            const difference = spreadsheet[metric] - reported;
-            const remaining = difference - filteredOut[metric];
-            if(remaining !== 0) hasMismatch = true;
-            const match = remaining !== 0 ? "Mismatch" : difference !== 0 ? "Match after filters" : "Match";
-            const color = remaining !== 0 ? "text-rose-700" : "text-emerald-700";
-            const values = [spreadsheet[metric], filteredOut[metric], reported, difference, remaining];
-            return `<tr><td>${periodLabel(period)}</td><td>${METRIC_LABELS[metric]}</td>
-                ${values.map(value => `<td>${format(value)}</td>`).join("")}
-                <td class="font-bold ${color}">${match}</td></tr>`;
-        }).join("");
+            const difference = source[metric] - calculated[metric];
+            const remaining = difference - omitted[metric];
+            const values = [source[metric], omitted[metric], calculated[metric], difference, remaining];
+            const status = remaining ? "Mismatch" : "Match";
+            return ["<tr><td>",msEsc(periodLabel(period)),"</td><td>",METRIC_LABELS[metric],"</td>",
+                ...values.map(value => "<td>" + format(value) + "</td>"),
+                '<td class="font-bold ' + (remaining ? "text-rose-700" : "text-emerald-700") + '">' + status + "</td></tr>"].join("");
+        });
     });
+    document.getElementById("mappingSummaryText").textContent = compact.join("  |  ");
+    document.getElementById("mappingSummaryLink").hidden = !hasMismatch;
     document.getElementById("mappingReconciliationBody").innerHTML = rows.join("");
-
-    const missing = modeRecords.new.unmapped;
     const result = document.getElementById("mappingReconciliationStatus");
-    result.className = "text-xs font-semibold mt-1 " + (hasMismatch ? "text-rose-800" : missing ? "text-amber-800" : "text-emerald-800");
-    const matchText = hasMismatch ? "Totals mismatch after filters." : "Totals match after filters.";
-    const missingText = missing ? ` ${format(missing)} spreadsheet office rows have no valid New Mapping division and are excluded from the report.` : "";
-    result.textContent = matchText + missingText;
+    result.className = "text-xs font-semibold mt-1 " + (hasMismatch ? "text-rose-800" : "text-emerald-800");
+    result.textContent = (hasMismatch ? "Totals do not match" : "Totals match") + scope + "." +
+        (mode.unmapped ? " " + format(mode.unmapped) + " source office rows need a mapping check." : "");
 }
 
 // ---------------- 1. SUMMARY VIEW (Progressive / Shortfall reports) ----------------
@@ -1139,8 +1220,8 @@ let SD_TARGETS = {
     "KHANDWA": [["BARWAHA", 23450, []], ["BARWANI", 21120, []], ["BURHANPUR", 24310, []], ["KHANDWA NORTH", 21630, []], ["KHANDWA SOUTH", 23870, []], ["KHARGONE EAST", 22540, []], ["KHARGONE WEST", 20550, []]],
     "MANDSAUR": [["GAROTH", 30458, []], ["MANDSAUR", 36175, []], ["NEEMUCH", 32225, []], ["PIPLIA", 28274, []]],
     "RATLAM": [["RATLAM", 32743, []], ["JAORA", 26529, []], ["PETLAWAD", 25334, []], ["JHABUA", 29159, []], ["ALIRAJPUR", 22227, []]],
-    "SEHORE": [["ASHTA", 34392, []], ["BIAORA", 33890, []], ["RAJGARH", 34092, []], ["SEHORE", 34892, []]],
-    "UJJAIN": [["AGAR MALWA", 20407, []], ["SHAJAPUR", 28541, []], ["SHUJALPUR MANDI", 20161, []], ["UJJAIN EAST", 23753, []], ["UJJAIN WEST", 42311, []]]
+    "SEHORE": [["ASHTA", 34392, ["AASHTA"]], ["BIAORA", 33890, []], ["RAJGARH", 34092, []], ["SEHORE", 34892, []]],
+    "UJJAIN": [["AGAR MALWA", 20407, []], ["SHAJAPUR", 28541, ["ASP SHAJAPUR"]], ["SHUJALPUR MANDI", 20161, ["SHUJALPUR"]], ["UJJAIN EAST", 23753, []], ["UJJAIN WEST", 42311, []]]
 };
 let DIV_LABEL = { "INDORE CITY": "Indore City", "INDORE MFL": "Indore Moffusil", "KHANDWA": "Khandwa", "MANDSAUR": "Mandsaur", "RATLAM": "Ratlam", "SEHORE": "Sehore", "UJJAIN": "Ujjain" };
 let DIV_ORDER = Object.keys(SD_TARGETS);
@@ -1171,6 +1252,9 @@ Object.keys(SD_TARGETS).forEach(dk => {
 // NOTE: in the Excel, sum of sub-division targets differs from these for INDORE MFL (+6) and KHANDWA (-218) - please verify.
 let DIV_TARGET = { "INDORE CITY": 100075, "INDORE MFL": 154111, "KHANDWA": 157252, "MANDSAUR": 127132, "RATLAM": 135992, "SEHORE": 137266, "UJJAIN": 135173 };
 
+const OLD_DIVISIONS = DIV_TARGET;
+const OLD_TARGET_INDEX = TARGET_INDEX;
+
 // Mapping-specific targets. Old source is preserved verbatim; new source is read live.
 function snapshotTargets(){
     return {sd:SD_TARGETS, div:DIV_TARGET, labels:DIV_LABEL, order:DIV_ORDER, index:TARGET_INDEX};
@@ -1198,8 +1282,7 @@ function canonicalDivision(v){
     return s;
 }
 function divisionInScope(division){
-    return activeMappingMode !== "new" || division !== "SEHORE" ||
-        document.getElementById("newSehore").value === "with";
+    return activeMappingMode !== "new" || canonicalDivision(division) !== "SEHORE";
 }
 function parseNewTargets(csv){
     const rows = parseCSV(csv);
@@ -1243,7 +1326,7 @@ function parseNewTargets(csv){
         const totalLabel = /^(TOTAL|DIVISION TOTAL|SUB TOTAL|SUBTOTAL)$/;
         if(rawDivision && !totalLabel.test(rawDivision)) lastDiv = rawDivision;
         const division = lastDiv;
-        if(!division || division === "INDORE MFL") continue;
+        if(!division || division === "INDORE MFL" || division === "SEHORE") continue;
 
         const months = {};
         for(const [month, {col}] of monthCols){
@@ -1302,12 +1385,13 @@ function rebuildNewMapping(){
         if(!div || div === "INDORE MFL") continue;
         const key = identifierKey(entry);
         const office = { ...entry, div, sd: canonicalSD(div, entry.sd), key };
-        addUnique(destinations, key, office);
+        if(div !== "SEHORE") addUnique(destinations, key, office);
         addUnique(byPrimaryValue, entry.id, office);
         entry.identifiers.forEach(id => addUnique(byIdentifier, identifierKey(id), office));
     }
     const grouped = new Map();
     const errors = new Map();
+    const uploaded = [];
     let unmapped = 0;
     for(const record of modeRecords.old.records){
         const primary = record.identifiers[0];
@@ -1318,12 +1402,16 @@ function rebuildNewMapping(){
         if(!office && !byIdentifier.has(identifierKey(primary))){
             office = byPrimaryValue.get(primary.id);
         }
+        if([office?.div, record.division, record.sourceDataDivision, record.sourceDivision].some(div => canonicalDivision(div) === "SEHORE")) continue;
+        uploaded.push(record);
         if(!office){
             const correction = mappingCorrections.get(key);
             if(correction?.action === "link") office = destinations.get(correction.target);
             else if(correction?.action === "new"){
                 const { div, sd, name, cls } = correction;
-                office = { ...primary, div, sd: canonicalSD(div, sd), name, cls, key: identifierKey(primary) };
+                if(canonicalDivision(div) !== "SEHORE"){
+                    office = { ...primary, div, sd: canonicalSD(div, sd), name, cls, key: identifierKey(primary) };
+                }
             }
             if(!office) unmapped++;
             if(!errors.has(key)){
@@ -1355,7 +1443,7 @@ function rebuildNewMapping(){
             }
         }
     }
-    modeRecords.new = { records: [...grouped.values()], unmapped, errors: [...errors.values()], destinations };
+    modeRecords.new = { records: [...grouped.values()], uploaded, unmapped, errors: [...errors.values()], destinations };
 }
 
 function openMappingSettings(){
@@ -1367,6 +1455,17 @@ function openMappingSettings(){
 
 function renderMappingErrors(){
     const body = document.getElementById("mappingErrorRows");
+    document.getElementById("mappingCorrectionHint").hidden = activeMappingMode === "old";
+    if(activeMappingMode === "old"){
+        const issues = modeRecords.old?.records.filter(record => record.oldMappingIssue) || [];
+        document.getElementById("mappingErrorCount").textContent = "(" + issues.length + " unresolved)";
+        body.innerHTML = issues.length ? issues.map(record => {
+            const values = [record.identifiers[0].type, record.officeId, record.sourceName || record.officeName,
+                record.sourceDivision || "-", record.oldMappingIssue, "Check Old Mapping sheet"];
+            return "<tr>" + values.map(value => "<td>" + msEsc(value) + "</td>").join("") + "</tr>";
+        }).join("") : '<tr><td colspan="6">All source rows resolved by Office ID in Old Mapping.</td></tr>';
+        return;
+    }
     const entries = modeRecords.new?.errors || [];
     const pending = entries.filter(entry => !entry.office).length;
     document.getElementById("mappingErrorCount").textContent = modeRecords.new ? "(" + pending.toLocaleString("en-IN") + " unresolved)" : "";
@@ -1528,7 +1627,8 @@ function switchMappingData(mode){
     }
     const selectedMonths = new Set([...document.querySelectorAll('input[name=cmpMonths]:checked')].map(input => input.value));
     activeMappingMode = mode;
-    globalData = modeRecords[mode].records.filter(record => divisionInScope(record.division));
+    document.getElementById("mappingTargetIssues").hidden = true;
+    globalData = modeRecords[mode].records.filter(record => mode === "new" || !record.oldMappingIssue);
     installTargets(modeTargets[mode]);
     initDropdowns();
     Object.entries(saved).forEach(([id, value]) => {
@@ -1538,12 +1638,9 @@ function switchMappingData(mode){
     ["off", "rnk"].forEach(prefix => msSetItems(prefix + "SD", sdItemsFor(document.getElementById(prefix + "Division").value)));
     document.querySelectorAll('input[name=cmpMonths]').forEach(input => input.checked = selectedMonths.has(input.value));
     document.getElementById("mappingMode").value = mode;
-    document.getElementById("sehoreFilter").classList.toggle("hidden", mode !== "new");
     const status = document.getElementById("mappingModeStatus");
     if(mode === "new"){
-        const missing = modeRecords.new.unmapped;
-        status.textContent = (newTargetError ? "New mapping • Targets unavailable" : "New mapping + live SD targets")
-            + (missing ? ` • ${missing} POSB rows excluded (missing or obsolete New Mapping division)` : "");
+        status.textContent = "New Mapping · Without Sehore";
         status.title = newTargetError;
     } else {
         status.textContent = "Original mapping + old FY targets";
@@ -1690,7 +1787,7 @@ function renderSummaryTable(){
     const isSD = view.startsWith("sd"), isShort = view.endsWith("short");
     const table = document.getElementById("tableSummary");
     const thead = table.querySelector("thead"), tbody = table.querySelector("tbody"), tfoot = table.querySelector("tfoot");
-    const warnEl = document.getElementById("sumTargetWarn");
+    const warnEl = document.getElementById("mappingTargetIssues");
     tbody.innerHTML = ""; tfoot.innerHTML = ""; thead.innerHTML = "";
     table.classList.toggle("t-prog", !isShort);
     table.classList.toggle("t-short", isShort);
@@ -1698,7 +1795,7 @@ function renderSummaryTable(){
     const ctx = periodCtx(selM);
     if(!ctx || (!globalData.length && (activeMappingMode !== "new" || !DIV_ORDER.some(divisionInScope)))){
         tbody.innerHTML = `<tr><td class="py-8 text-slate-400">No records found.</td></tr>`;
-        warnEl.classList.add("hidden");
+        warnEl.hidden = true;
         renderMappingReconciliation(ctx ? { [selM]: { open: 0, close: 0, net: 0 } } : {}, []);
         return;
     }
@@ -1716,7 +1813,7 @@ function renderSummaryTable(){
         g.cO += cur.open; g.cC += cur.close; g.cN += cur.net;
         g.pO += pr.o; g.pC += pr.c; g.pN += pr.n;
     });
-    if(activeMappingMode === "new"){
+    {
         DIV_ORDER.filter(d => divisionInScope(d) && (selDiv === "All" || d === selDiv)).forEach(d => {
             const subdivisions = isSD ? SD_TARGETS[d].map(([name]) => name) : [""];
             subdivisions.forEach(sd => {
@@ -1742,11 +1839,11 @@ function renderSummaryTable(){
     });
     if(newTargetError && activeMappingMode === "new"){
         warnEl.textContent = `New targets unavailable. Achievement is shown from Office IDs. ${newTargetError}`;
-        warnEl.classList.remove("hidden");
+        warnEl.hidden = false;
     } else if(missing.length){
         warnEl.textContent = `⚠️ Target missing (0 used) in ${activeMappingMode.toUpperCase()} MAPPING: ${missing.join(" | ")}. Check published target CSV.`;
-        warnEl.classList.remove("hidden");
-    } else warnEl.classList.add("hidden");
+        warnEl.hidden = false;
+    } else warnEl.hidden = true;
 
     // ---- group by division, sorted in report order ----
     const divRank = d => { const k = divKey(d); const i = DIV_ORDER.indexOf(k); return i < 0 ? 99 : i; };
@@ -1893,7 +1990,7 @@ function exportSummaryPDF(){
     const division = document.getElementById("sumDivision").value;
     if(type.endsWith("_month") && availableMonths.includes(month)){
         try {
-            savePosbPDF([posbSummaryGrid(posbReportData(month, division, ""), type, month)], "POSB_" + type + "_" + month);
+            savePosbPDF([posbSummaryGrid(posbReportData(month, division, ""), type)], "POSB_" + type + "_" + month);
         } catch(error) {
             alert(error.message);
         }
@@ -2522,9 +2619,9 @@ function posbScopeGroups(division, subdivision){
     }
     return [...groups.values()];
 }
-function posbReportData(month, division, subdivision){
-    const ctx = periodCtx(month);
-    if(!ctx) throw new Error("Choose an available month.");
+function posbReportData(period, division, subdivision){
+    const ctx = periodCtx(period);
+    if(!ctx) throw new Error("Choose an available reporting period.");
     const groups = posbScopeGroups(division, subdivision);
     const scope = posbScopeLabel(division, subdivision);
     return { ctx, groups, scope, subdivision, allRegion: !division || division === "All" };
@@ -2552,16 +2649,16 @@ function sumPosbTargets(targets){
 function posbPercent(net, target){ return target > 0 ? net / target * 100 : null; }
 function posbRow(cells, kind = ""){ return {cells, kind}; }
 function posbFilesReport(key, data, head, blocks, extra = {}){
-    const mode = activeMappingMode === "new" ? "New Mapping · " +
-        (divisionInScope("SEHORE") ? "With Sehore" : "Without Sehore") : "Old Mapping";
+    const mode = activeMappingMode === "new" ? "New Mapping · Without Sehore" : "Old Mapping";
     return { title:POSB_REPORT_TITLES[key], subtitle:periodLabel(data.ctx.key) + " · " + data.scope + " · " + mode,
         head, blocks, ...extra };
 }
-function posbSummaryGrid(data, key, month){
+function posbSummaryGrid(data, key){
     const isSD = key.startsWith("sd"), current = key.endsWith("month"), short = key.endsWith("short");
     const official = key.endsWith("status");
     const latestMonths = FY_ORDER.slice(0, data.ctx.fyNo);
-    const previous = data.ctx.priorMonths, currentMonths = [month];
+    const previous = data.ctx.priorMonths, currentMonths = data.ctx.months;
+    const periodName = currentMonths.length === 1 ? "Monthly" : "Period";
     const reportNumbers = (offices, refs) => {
         const now = posbReportTotals(offices, currentMonths), prior = posbReportTotals(offices, previous);
         const target = months => sumPosbTargets(refs.map(([d, sd]) => posbReportingTarget(d, sd, months)));
@@ -2577,10 +2674,10 @@ function posbSummaryGrid(data, key, month){
     };
     const labels = isSD ? ["Division","Sub-Division"] : ["Division"];
     const priorHead = ["Prior Open", "Prior Close", "Prior Net"];
-    const metrics = current ? ["Monthly Target", ...POSB_ACCOUNT_HEAD, "Achievement %"] :
-        short ? ["Monthly Target", ...POSB_ACCOUNT_HEAD, "Monthly %", "Monthly Shortfall", "Prop. Target", "Cumulative Net", "Prop. %",
+    const metrics = current ? [periodName + " Target", ...POSB_ACCOUNT_HEAD, "Achievement %"] :
+        short ? [periodName + " Target", ...POSB_ACCOUNT_HEAD, periodName + " %", periodName + " Shortfall", "Prop. Target", "Cumulative Net", "Prop. %",
             "Prop. Shortfall", "FY Target", "Cumulative Net", "FY %"] :
-        official ? ["FY Target", "Monthly Target", ...priorHead, ...POSB_ACCOUNT_HEAD, "Prop. Target", "Cumulative Net", "Achievement %", "Shortfall"] :
+        official ? ["FY Target", periodName + " Target", ...priorHead, ...POSB_ACCOUNT_HEAD, "Prop. Target", "Cumulative Net", "Achievement %", "Shortfall"] :
         ["FY Target", "Prop. Target", ...(previous.length ? priorHead : []), ...POSB_ACCOUNT_HEAD, "Shortfall"];
     const head = [...labels, ...metrics];
     const blocks = data.groups.map(group => {
@@ -2596,7 +2693,8 @@ function posbSummaryGrid(data, key, month){
     const totals = reportNumbers(data.groups.flatMap(group => group.offices), data.groups.map(group => [group.division, data.subdivision || ""]));
     const footer = posbRow([totalLabel, ...(isSD ? [""] : []), ...totals], "grand");
     const missingTargets = current && (totals[0] == null || blocks.some(block => block.some(row => row.cells[labels.length] == null)));
-    return posbFilesReport(key, data, head, blocks, {footer, numericFrom:labels.length,
+    const title = current && currentMonths.length > 1 ? POSB_REPORT_TITLES[key].replace("Current Month", "Selected Period") : POSB_REPORT_TITLES[key];
+    return posbFilesReport(key, data, head, blocks, {title, footer, numericFrom:labels.length,
         achievementThreshold:current ? data.ctx.pace : 100,
         note:missingTargets ? "A dash indicates that a target or its achievement percentage is unavailable." : ""});
 }
@@ -2611,7 +2709,7 @@ function changeSummaryReportType(){
 }
 function renderPosbMonthlySummary(type, month, division){
     const data = posbReportData(month, division, "");
-    const report = posbSummaryGrid(data, type, month);
+    const report = posbSummaryGrid(data, type);
     const table = document.getElementById("tableSummary");
     table.classList.remove("t-prog", "t-short");
     table.querySelector("thead").innerHTML = "<tr>" + report.head.map(label => "<th>" + msEsc(label) + "</th>").join("") + "</tr>";
@@ -2627,9 +2725,9 @@ function renderPosbMonthlySummary(type, month, division){
     table.querySelector("tfoot").innerHTML = htmlRow(report.footer);
     document.getElementById("sumTableTitle").textContent = report.title;
     document.getElementById("sumTableSub").textContent = report.subtitle;
-    const warn = document.getElementById("sumTargetWarn");
+    const warn = document.getElementById("mappingTargetIssues");
     const missing = report.blocks.flat().some(row => row.cells[report.numericFrom] == null);
-    warn.classList.toggle("hidden", !missing);
+    warn.hidden = !missing;
     if(missing) warn.textContent = "Target unavailable for one or more rows. Achievement % is shown where a target is available.";
     const offices = data.groups.flatMap(group => group.offices);
     const [, ...metrics] = report.footer.cells.slice(report.numericFrom);
@@ -2704,15 +2802,12 @@ function posbMatrixGrids(key, data, months){
             footer:posbRow([item.label,"Cumulative Total",...add(targets(item,months),posbReportTotals(item.offices,months).n)],"grand")}));
 }
 
-function buildPosbReports(keys, data, cumulative){
-    const months = availableMonths.slice(0,availableMonths.indexOf(data.ctx.key)+1);
-    const rankingMonths = cumulative ? months : [data.ctx.key];
+function buildPosbReports(keys, data){
+    const months = data.ctx.months;
     return keys.flatMap(key => {
-        if(/^(div|sd)_/.test(key)) return posbSummaryGrid(data,key,data.ctx.key);
+        if(/^(div|sd)_/.test(key)) return posbSummaryGrid(data,key);
         if(key.startsWith("matrix_")) return posbMatrixGrids(key,data,months);
-        const report = key === "bo_summary" ? posbBOGrid(data,rankingMonths) : posbRankingGrid(key,data,rankingMonths);
-        if(cumulative) report.subtitle += " · Cumulative: " + periodLabel(months[0]) + " to " + periodLabel(months.at(-1));
-        return report;
+        return key === "bo_summary" ? posbBOGrid(data,months) : posbRankingGrid(key,data,months);
     });
 }
 
@@ -2720,7 +2815,8 @@ function openPosbExport(){
     if(!availableMonths.length) return alert("POSB data is still loading.");
     const get = id => document.getElementById(id);
     const picked = get("sumMonth").value;
-    mappingOptions("posbExportMonth", availableMonths.map(m => [m,periodLabel(m)]),"Select month",availableMonths.includes(picked) ? picked : availableMonths.at(-1));
+    mappingOptions("posbExportPeriod", periodOrder.map(key => [key,periodLabel(key)]),
+        "Select period",periodDefs[picked] ? picked : availableMonths.at(-1));
     const division = get("posbExportDivision").value;
     mappingOptions("posbExportDivision",posbScopeGroups("All","").map(g => [g.division,divLabel(g.division)]),"Whole Region (Indore Region)",division);
     updatePosbExportSubdivisions();
@@ -2943,9 +3039,8 @@ function loadPosbPowerPoint(){
     if(window.PptxGenJS) return Promise.resolve(window.PptxGenJS);
     if(posbPptLoading) return posbPptLoading;
     const urls = [
-        "https://cdn.jsdelivr.net/gh/gitbrent/pptxgenjs@3.12.0/dist/pptxgen.bundle.js",
-        "https://cdn.jsdelivr.net/npm/pptxgenjs@3.12.0/dist/pptxgen.bundle.js",
-        "https://unpkg.com/pptxgenjs@3.12.0/dist/pptxgen.bundle.js"
+        "https://cdn.jsdelivr.net/npm/pptxgenjs@4.0.1/dist/pptxgen.bundle.js",
+        "https://unpkg.com/pptxgenjs@4.0.1/dist/pptxgen.bundle.js"
     ];
     posbPptLoading = (async () => {
         for(const url of urls){
@@ -2963,6 +3058,24 @@ function loadPosbPowerPoint(){
         throw new Error("PowerPoint library could not load. Check your internet connection and try again.");
     })().finally(() => { posbPptLoading = null; });
     return posbPptLoading;
+}
+function pptxText(value){
+    return String(value ?? "").replace(/[\x00-\x08\x0B\x0C\x0E-\x1F\uFFFE\uFFFF]/g,"");
+}
+async function downloadPosbPowerPoint(Pptx,reports,name){
+    const bytes = await buildPosbPowerPoint(Pptx,reports).write({outputType:"uint8array"});
+    if(bytes[0] !== 0x50 || bytes[1] !== 0x4B || bytes[2] !== 3 || bytes[3] !== 4){
+        throw new Error("PowerPoint file could not be generated.");
+    }
+    const file = new Blob([bytes],{type:"application/vnd.openxmlformats-officedocument.presentationml.presentation"});
+    const url = URL.createObjectURL(file);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = name + ".pptx";
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    setTimeout(() => URL.revokeObjectURL(url),60000);
 }
 function buildPosbPowerPoint(Pptx, reports){
     const ppt = new Pptx();
@@ -2983,11 +3096,11 @@ function buildPosbPowerPoint(Pptx, reports){
             rect(slide,left,1.2,1.35,.045,theme.gold);
             slide.addText("DEPARTMENT OF POSTS  /  REGIONAL OFFICE INDORE",
                 {x:left,y:.29,w:tableWidth,h:.16,fontSize:10,bold:true,color:theme.white,margin:0,fontFace:"Arial"});
-            slide.addText("POSB · " + report.title,{x:left,y:.52,w:tableWidth,h:.43,fontSize:report.title.length > 59 ? 23 : 27,
+            slide.addText(pptxText("POSB · " + report.title),{x:left,y:.52,w:tableWidth,h:.43,fontSize:report.title.length > 59 ? 23 : 27,
                 bold:true,color:theme.white,fontFace:"Arial",margin:0,fit:"shrink",valign:"mid"});
             const suffix = plan.pages.length > 1 ? "  |  Part " + (index+1) + " of " + plan.pages.length : "";
-            slide.addText(report.subtitle + suffix,{x:left,y:1.38,w:tableWidth,h:.26,fontSize:11,color:theme.muted,margin:0,fontFace:"Arial",fit:"shrink"});
-            const cell = (text,fill,color,bold,align) => ({text:String(text),options:{ fill:{color:fill},color,bold,align,
+            slide.addText(pptxText(report.subtitle + suffix),{x:left,y:1.38,w:tableWidth,h:.26,fontSize:11,color:theme.muted,margin:0,fontFace:"Arial",fit:"shrink"});
+            const cell = (text,fill,color,bold,align) => ({text:pptxText(text),options:{ fill:{color:fill},color,bold,align,
                 border:{type:"solid",color:theme.line,pt:.5},fontSize:plan.fontSize,fontFace:"Arial",valign:"mid",
                 margin:[.035,.06,.035,.06] }});
             const header = report.head.map(label => cell(label,theme.navy,theme.white,true,"center"));
@@ -2997,7 +3110,7 @@ function buildPosbPowerPoint(Pptx, reports){
             }));
             slide.addTable([header,...body],{x:left,y:1.69,w:tableWidth,colW:plan.widths.map(w=>w*tableWidth),
                 rowH:[plan.headerHeight,...rows.map(entry => entry.height)],autoPage:false,margin:0});
-            if(report.note) slide.addText(report.note,{x:left,y:6.85,w:tableWidth,h:.21,fontSize:8.5,color:theme.muted,margin:0});
+            if(report.note) slide.addText(pptxText(report.note),{x:left,y:6.85,w:tableWidth,h:.21,fontSize:8.5,color:theme.muted,margin:0});
             rect(slide,left,7.12,tableWidth,.008,theme.line);
             slide.addText("POSB PERFORMANCE  /  INDORE REGION",{x:left,y:7.19,w:8,h:.18,fontSize:8,color:theme.muted,margin:0});
             slide.addText(String(++page),{x:11.9,y:7.19,w:.85,h:.18,fontSize:8,color:theme.muted,align:"right",margin:0});
@@ -3007,7 +3120,7 @@ function buildPosbPowerPoint(Pptx, reports){
 }
 async function downloadPosbReports(format){
     const get = id => document.getElementById(id);
-    const month = get("posbExportMonth").value || availableMonths.at(-1);
+    const period = get("posbExportPeriod").value || availableMonths.at(-1);
     const division = get("posbExportDivision").value;
     const subdivision = division ? get("posbExportSD").value : "";
     const selection = [...document.querySelectorAll('input[name="posbReportExport"]:checked')].map(input=>input.value);
@@ -3017,13 +3130,13 @@ async function downloadPosbReports(format){
     buttons.forEach(button=>button.disabled=true);
     status.textContent = "Preparing selected reports…";
     try {
-        const data = posbReportData(month,division,subdivision);
-        const reports = buildPosbReports(selection,data,get("posbExportPeriod").value === "fy");
+        const data = posbReportData(period,division,subdivision);
+        const reports = buildPosbReports(selection,data);
         if(!reports.length) throw new Error("No reports available for the selected scope.");
-        const name = ("POSB_" + month + "_" + yearOfM(month) + "_" + data.scope).replace(/[^a-zA-Z0-9_-]+/g,"_");
+        const name = ("POSB_" + period + "_" + yearOfM(data.ctx.lastM) + "_" + data.scope).replace(/[^a-zA-Z0-9_-]+/g,"_");
         if(format === "pptx"){
             const Pptx = await loadPosbPowerPoint();
-            await buildPosbPowerPoint(Pptx,reports).writeFile({fileName:name+".pptx"});
+            await downloadPosbPowerPoint(Pptx,reports,name);
         } else savePosbPDF(reports,name);
         status.textContent = reports.length + " report section(s) exported.";
     } catch(error) {
