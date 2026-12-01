@@ -283,7 +283,7 @@
 
     <!-- 3. RANKINGS VIEW -->
     <div id="viewRankings" class="space-y-3 hidden">
-        <div class="bg-white p-3 rounded-xl shadow-sm border border-slate-200 grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5 items-end">
+        <div class="bg-white p-3 rounded-xl shadow-sm border border-slate-200 grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-7 gap-2.5 items-end">
             <div>
                 <label class="block text-[10px] font-bold uppercase text-purple-950 mb-0.5">📅 Target Month / Period</label>
                 <select id="rnkMonth" onchange="renderRankingsTable()" class="ctrl-select font-bold text-purple-950 bg-purple-50"></select>
@@ -317,6 +317,14 @@
 <label class="block text-[10px] font-bold uppercase text-purple-950 mb-0.5">🏢 Office Class / Sub-Division</label>
 <div id="rnkClass" class="ms-wrap"></div>
             </div>
+            <div>
+                <label for="rnkSehore" class="block text-[10px] font-bold uppercase text-purple-950 mb-0.5">Sehore</label>
+                <select id="rnkSehore" onchange="onRankingSehoreChange()" class="ctrl-select font-bold">
+                    <option value="with">With Sehore</option>
+                    <option value="without">Without Sehore</option>
+                </select>
+            </div>
+            <p id="rnkSehoreSource" class="col-span-full text-[11px] text-slate-600" hidden>Sehore uses its original mapping.</p>
         </div>
 
         <div class="bg-white rounded-xl shadow-sm border border-slate-200 overflow-hidden" id="cardRankings">
@@ -1109,7 +1117,7 @@ function initDropdowns(){
         }).join("");
     }
     
-    const dSelects = ["sumDivision", "offDivision", "rnkDivision", "cmpDivision"];
+    const dSelects = ["sumDivision", "offDivision", "cmpDivision"];
     dSelects.forEach(id => {
         const el = document.getElementById(id);
         if(!el) return;
@@ -1120,6 +1128,7 @@ function initDropdowns(){
         });
     });
     
+    syncRankingScope();
     initMultiFilters(allClasses);
 }
 
@@ -1635,7 +1644,8 @@ function switchMappingData(mode){
         const select = document.getElementById(id);
         if([...select.options].some(option => option.value === value)) select.value = value;
     });
-    ["off", "rnk"].forEach(prefix => msSetItems(prefix + "SD", sdItemsFor(document.getElementById(prefix + "Division").value)));
+    msSetItems("offSD", sdItemsFor(document.getElementById("offDivision").value));
+    msSetItems("rnkSD", sdItemsFor(document.getElementById("rnkDivision").value, rankingRecords()));
     document.querySelectorAll('input[name=cmpMonths]').forEach(input => input.checked = selectedMonths.has(input.value));
     document.getElementById("mappingMode").value = mode;
     const status = document.getElementById("mappingModeStatus");
@@ -2065,35 +2075,79 @@ function msToggleOpen(id){
     document.querySelectorAll(".ms-panel.open").forEach(p => p.classList.remove("open"));
     if(willOpen){ panel.classList.add("open"); const s = panel.querySelector(".ms-search"); if(s) s.focus(); }
 }
-function msSetItems(id, items){
+function msSetItems(id, items, preserveSelection = false){
     const st = MS[id]; if(!st) return;
-    st.items = items; st.sel.clear(); st.filter = "";
+    const selected = preserveSelection ? items.filter(item => st.sel.has(item.value)).map(item => item.value) : [];
+    st.items = items; st.sel = new Set(selected); st.filter = "";
     const s = document.getElementById(id).querySelector(".ms-search"); if(s) s.value = "";
     msRenderList(id); msUpdateBtn(id);
 }
 function msGet(id){ return MS[id] ? [...MS[id].sel] : []; }
 document.addEventListener("click", () => document.querySelectorAll(".ms-panel.open").forEach(p => p.classList.remove("open")));
 
-function sdItemsFor(div){
+function sdItemsFor(div, records = globalData){
     const seen = new Map();
-    globalData.forEach(r => {
+    records.forEach(r => {
         if(div !== "All" && r.division !== div) return;
         const k = r.division + "||" + r.subDivision;
         if(!seen.has(k)) seen.set(k, { value: k, label: div === "All" ? `${r.subDivision} (${r.division})` : r.subDivision, sortKey: r.division + " " + r.subDivision });
     });
     return [...seen.values()].sort((a, b) => a.sortKey.localeCompare(b.sortKey));
 }
+const isSehoreDivision = division => canonicalDivision(division) === "SEHORE";
+let rankingSehoreChoice = null;
+
+function originalSehoreRecords(){
+    return (modeRecords.old?.records || []).filter(record => !record.oldMappingIssue && isSehoreDivision(record.division));
+}
+
+function rankingRecords(){
+    if(document.getElementById("rnkSehore").value === "without"){
+        return globalData.filter(record => !isSehoreDivision(record.division));
+    }
+    if(activeMappingMode === "new" && !globalData.some(record => isSehoreDivision(record.division))){
+        return globalData.concat(originalSehoreRecords());
+    }
+    return globalData;
+}
+
+function syncRankingScope(){
+    const scope = document.getElementById("rnkSehore");
+    scope.value = rankingSehoreChoice ?? (activeMappingMode === "new" ? "without" : "with");
+    const records = rankingRecords();
+    const names = new Set(activeMappingMode === "new" ? DIV_ORDER.filter(divisionInScope) : []);
+    records.forEach(record => { if(record.division) names.add(record.division); });
+    const division = document.getElementById("rnkDivision");
+    const previous = division.value;
+    division.replaceChildren(new Option("All Divisions", "All"),
+        ...[...names].sort().map(name => new Option(name, name)));
+    if(names.has(previous)) division.value = previous;
+    document.getElementById("rnkSehoreSource").hidden =
+        activeMappingMode !== "new" || scope.value !== "with" || !originalSehoreRecords().length;
+    return records;
+}
+
+function onRankingSehoreChange(){
+    rankingSehoreChoice = document.getElementById("rnkSehore").value;
+    const records = syncRankingScope();
+    msSetItems("rnkSD", sdItemsFor(document.getElementById("rnkDivision").value, records), true);
+    renderRankingsTable();
+}
+
 function onDivChange(p){
     const div = document.getElementById(p + "Division").value;
-    msSetItems(p + "SD", sdItemsFor(div));
+    const records = p === "rnk" ? rankingRecords() : globalData;
+    msSetItems(p + "SD", sdItemsFor(div, records));
     if(p === "off") renderOfficeTable(); else renderRankingsTable();
 }
 function initMultiFilters(allClasses){
     const cls = [...allClasses].sort().map(c => ({ value: c, label: c }));
     msInit("offClass", { items: [{ value: SD_MODE, label: "📦 Sub-Division wise (Combined)" }].concat(cls), allLabel: "All Classes", exclusive: SD_MODE, onChange: renderOfficeTable });
     msInit("offSD",    { items: sdItemsFor("All"), allLabel: "All Sub-Divisions", search: true, onChange: renderOfficeTable });
-    msInit("rnkClass", { items: [{ value: SD_MODE, label: "📦 Sub-Division wise (Combined)" }].concat(cls), allLabel: "All Classes", exclusive: SD_MODE, onChange: renderRankingsTable });
-    msInit("rnkSD",    { items: sdItemsFor("All"), allLabel: "All Sub-Divisions", search: true, onChange: renderRankingsTable });
+    const rankClasses = [...new Set([...allClasses, ...originalSehoreRecords().map(record => record.officeClass).filter(Boolean)])]
+        .sort().map(value => ({ value, label: value }));
+    msInit("rnkClass", { items: [{ value: SD_MODE, label: "📦 Sub-Division wise (Combined)" }].concat(rankClasses), allLabel: "All Classes", exclusive: SD_MODE, onChange: renderRankingsTable });
+    msInit("rnkSD",    { items: sdItemsFor(document.getElementById("rnkDivision").value, rankingRecords()), allLabel: "All Sub-Divisions", search: true, onChange: renderRankingsTable });
     msInit("cmpClass", { items: cls, allLabel: "All Classes", onChange: renderCompareTable });
 }
 
@@ -2350,7 +2404,7 @@ function renderRankingsTable(){
             <th style="background-color:#e2efda">Cum. Net</th>
         </tr>`;
 
-    let filtered = globalData;
+    let filtered = rankingRecords();
     if(selDiv !== "All") filtered = filtered.filter(r => r.division === selDiv);
     if(selSdSet.size) filtered = filtered.filter(r => selSdSet.has(r.division + "||" + r.subDivision));
     if(!sdMode && selClassArr.length) filtered = filtered.filter(r => selClassArr.includes(r.officeClass));
