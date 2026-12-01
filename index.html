@@ -125,7 +125,10 @@
             <span>📈</span> Multi-Month Compare
         </button>
         <button type="button" onclick="openPosbExport()" id="tabBtnPosbExport" class="bg-rose-800 hover:bg-rose-900 text-white text-xs font-bold px-3.5 py-1.5 rounded-lg shadow transition flex items-center gap-1.5 border border-rose-900 cursor-pointer">
-            <span>📑</span> PPT / PDF
+            <span>📑</span> Selected PPT / PDF
+        </button>
+        <button type="button" onclick="openDivisionExport()" id="tabBtnDivisionExport" class="bg-red-700 hover:bg-red-800 text-white text-xs font-bold px-3.5 py-1.5 rounded-lg shadow transition flex items-center gap-1.5 border border-red-900 cursor-pointer">
+            <span>🏢</span> Division Wise PPT / PDF
         </button>
     </div>
 </nav>
@@ -485,9 +488,28 @@
         <div class="flex flex-wrap items-center gap-2">
             <button id="posbBuildPDF" type="button" class="rounded-lg bg-rose-800 px-4 py-2 font-bold text-xs text-white disabled:opacity-50" onclick="downloadPosbReports('pdf')">Download Selected PDF</button>
             <button id="posbBuildPPT" type="button" class="rounded-lg bg-purple-900 px-4 py-2 font-bold text-xs text-white disabled:opacity-50" onclick="downloadPosbReports('pptx')">Download Selected PPT</button>
-            <button id="posbBuildDivPPT" type="button" class="rounded-lg bg-red-700 px-4 py-2 font-bold text-xs text-white disabled:opacity-50" onclick="downloadDivisionPPT()" title="Selected period + division ke liye detailed PPT (white/red theme). Division blank ho to har division ki alag PPT.">Division Wise Detailed PPT</button>
+
         </div>
         <p id="posbExportStatus" role="status" class="text-xs font-semibold text-slate-700"></p>
+    </div>
+</dialog>
+
+<dialog id="divisionExportDialog" aria-labelledby="divExportTitle" class="w-[96vw] max-w-xl max-h-[92vh] overflow-y-auto rounded-xl border border-slate-300 shadow-xl p-0">
+    <div class="report-header flex items-center justify-between gap-3 px-4 py-3">
+        <h2 id="divExportTitle" class="font-bold text-sm">Division Wise Detailed PPT / PDF</h2>
+        <button type="button" class="text-xs font-bold" onclick="document.getElementById('divisionExportDialog').close()">Close</button>
+    </div>
+    <div class="p-4 space-y-4">
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+            <label class="font-bold">Month / Period<select id="divExportPeriod" class="ctrl-select w-full"></select></label>
+            <label class="font-bold">Division<select id="divExportDivision" class="ctrl-select w-full"></select></label>
+        </div>
+        <p class="text-[11px] text-slate-600">Division chuno, ya "All Divisions" rakho to saare divisions ek hi PPT / PDF me aayenge (har division se pehle ek title slide).</p>
+        <div class="flex flex-wrap items-center gap-2">
+            <button id="divBuildPPT" type="button" class="rounded-lg bg-red-700 px-4 py-2 font-bold text-xs text-white disabled:opacity-50" onclick="downloadDivisionReport('pptx')">Download PPT</button>
+            <button id="divBuildPDF" type="button" class="rounded-lg bg-slate-800 px-4 py-2 font-bold text-xs text-white disabled:opacity-50" onclick="downloadDivisionReport('pdf')">Download PDF</button>
+        </div>
+        <p id="divExportStatus" role="status" class="text-xs font-semibold text-slate-700"></p>
     </div>
 </dialog>
 
@@ -3404,52 +3426,133 @@ function dvpLook(tbl, row, r, i, value){
     }
     return base;
 }
-function dvpDraw(slide, tbl, layout, x, y){
-    const f = layout.f, padV = dvpInch(f * .36), padH = dvpInch(f * .5);
-    const cell = (text, o) => ({ text:pptxText(text), options:{ fill:{color:o.fill}, color:o.color, bold:!!o.bold, align:o.align,
-        valign:"middle", fontSize:f, fontFace:"Arial", border:{type:"solid", color:DVP.line, pt:.5},
-        margin:[padV, padH, padV, padH], ...(o.span || {}) } });
-    const head = o => cell(o.t, { fill:DVP.red, color:DVP.white, bold:true, align:"center", span:o.span });
-    const rows = [];
+
+/* ---------- shared geometry: every table cell as a rectangle (used by the PDF renderer) ---------- */
+function dvpCells(tbl, layout, x, y){
+    const out = [], xs = [x];
+    layout.widths.forEach(w => xs.push(xs[xs.length - 1] + w));
+    const headH = layout.head1 + layout.head2;
+    const head = (cx, cy, w, h, text) => out.push({ x:cx, y:cy, w, h, text, fill:DVP.red, color:DVP.white, bold:true, align:"center" });
     if(tbl.grouped){
-        const first = [], second = [];
         let i = 0;
         while(i < tbl.cols.length){
             const col = tbl.cols[i];
-            if(!col.g){ first.push(head({ t:col.t, span:{rowspan:2} })); i++; continue; }
+            if(!col.g){ head(xs[i], y, layout.widths[i], headH, col.t); i++; continue; }
             let j = i; while(j < tbl.cols.length && tbl.cols[j].g === col.g) j++;
-            first.push(head({ t:col.g, span:{colspan:j - i} }));
-            for(let q = i; q < j; q++) second.push(head({ t:tbl.cols[q].t }));
+            head(xs[i], y, xs[j] - xs[i], layout.head1, col.g);
+            for(let q = i; q < j; q++) head(xs[q], y + layout.head1, layout.widths[q], layout.head2, tbl.cols[q].t);
             i = j;
         }
-        rows.push(first, second);
-    } else rows.push(tbl.cols.map(c => head({ t:c.t })));
-    tbl.rows.forEach((row, r) => rows.push(row.cells.map((value, i) => {
-        const look = dvpLook(tbl, row, r, i, value);
-        return cell(tbl.text[r][i], { ...look, align:tbl.cols[i].center ? "center" : (tbl.cols[i].k === "text" ? "left" : "right") });
-    })));
-    const rowH = tbl.grouped ? [layout.head1, layout.head2, ...layout.rowHs] : [layout.head1, ...layout.rowHs];
-    slide.addTable(rows, { x:dvpInch(x), y:dvpInch(y), w:dvpInch(posbSum(layout.widths)), colW:layout.widths.map(dvpInch),
-        rowH:rowH.map(dvpInch), autoPage:false });
-}
-function dvpBar(ppt, slide, text, x, y, w){
-    const h = 22;
-    slide.addShape(ppt.ShapeType.rect, { x:dvpInch(x), y:dvpInch(y), w:dvpInch(w), h:dvpInch(h), line:{color:DVP.pale, transparency:100}, fill:{color:DVP.pale} });
-    slide.addShape(ppt.ShapeType.rect, { x:dvpInch(x), y:dvpInch(y), w:.06, h:dvpInch(h), line:{color:DVP.red, transparency:100}, fill:{color:DVP.red} });
-    slide.addText(pptxText(text), { x:dvpInch(x) + .16, y:dvpInch(y), w:dvpInch(w) - .2, h:dvpInch(h), fontSize:13, bold:true,
-        color:DVP.dark, fontFace:"Arial", margin:0, valign:"middle", fit:"shrink" });
-    return h;
+    } else tbl.cols.forEach((c, i) => head(xs[i], y, layout.widths[i], layout.head1, c.t));
+    let yy = y + headH;
+    tbl.rows.forEach((row, r) => {
+        row.cells.forEach((value, i) => {
+            const look = dvpLook(tbl, row, r, i, value), col = tbl.cols[i];
+            out.push({ x:xs[i], y:yy, w:layout.widths[i], h:layout.rowHs[r], text:tbl.text[r][i], ...look,
+                align:col.center ? "center" : (col.k === "text" ? "left" : "right") });
+        });
+        yy += layout.rowHs[r];
+    });
+    return out;
 }
 
-function buildDivisionPowerPoint(Pptx, period, divisionKey){
+/* ---------- PowerPoint renderer ---------- */
+function dvpRenderPPT(Pptx, slides, title){
+    const ppt = new Pptx();
+    ppt.layout = "LAYOUT_WIDE";
+    ppt.author = "Department of Posts, Regional Office Indore";
+    ppt.title = title;
+    slides.forEach(model => {
+        const slide = ppt.addSlide();
+        slide.background = { color:DVP.white };
+        model.ops.forEach(op => {
+            if(op.type === "rect"){
+                slide.addShape(ppt.ShapeType.rect, { x:dvpInch(op.x), y:dvpInch(op.y), w:dvpInch(op.w), h:dvpInch(op.h),
+                    line:{color:op.color, transparency:100}, fill:{color:op.color} });
+            } else if(op.type === "text"){
+                slide.addText(pptxText(op.text), { x:dvpInch(op.x), y:dvpInch(op.y), w:dvpInch(op.w), h:dvpInch(op.h), fontSize:op.size,
+                    bold:!!op.bold, color:op.color, fontFace:"Arial", margin:0, valign:"middle", align:op.align || "left", fit:"shrink" });
+            } else if(op.type === "table"){
+                const { tbl, layout } = op, f = layout.f, padV = dvpInch(f * .36), padH = dvpInch(f * .5);
+                const cell = (text, c, extra) => ({ text:pptxText(text), options:{ fill:{color:c.fill}, color:c.color, bold:!!c.bold, align:c.align,
+                    valign:"middle", fontSize:f, fontFace:"Arial", border:{type:"solid", color:DVP.line, pt:.5}, margin:[padV, padH, padV, padH], ...(extra || {}) } });
+                const hd = (t, extra) => cell(t, { fill:DVP.red, color:DVP.white, bold:true, align:"center" }, extra);
+                const rows = [];
+                if(tbl.grouped){
+                    const first = [], second = [];
+                    let i = 0;
+                    while(i < tbl.cols.length){
+                        const col = tbl.cols[i];
+                        if(!col.g){ first.push(hd(col.t, { rowspan:2 })); i++; continue; }
+                        let j = i; while(j < tbl.cols.length && tbl.cols[j].g === col.g) j++;
+                        first.push(hd(col.g, { colspan:j - i }));
+                        for(let q = i; q < j; q++) second.push(hd(tbl.cols[q].t));
+                        i = j;
+                    }
+                    rows.push(first, second);
+                } else rows.push(tbl.cols.map(c => hd(c.t)));
+                tbl.rows.forEach((row, r) => rows.push(row.cells.map((value, i) => {
+                    const look = dvpLook(tbl, row, r, i, value), col = tbl.cols[i];
+                    return cell(tbl.text[r][i], { ...look, align:col.center ? "center" : (col.k === "text" ? "left" : "right") });
+                })));
+                const rowH = tbl.grouped ? [layout.head1, layout.head2, ...layout.rowHs] : [layout.head1, ...layout.rowHs];
+                slide.addTable(rows, { x:dvpInch(op.x), y:dvpInch(op.y), w:dvpInch(posbSum(layout.widths)), colW:layout.widths.map(dvpInch),
+                    rowH:rowH.map(dvpInch), autoPage:false });
+            }
+        });
+    });
+    return ppt;
+}
+
+/* ---------- PDF renderer (same slide model, 960 x 540 pt pages) ---------- */
+function dvpRenderPDF(slides){
+    if(!window.jspdf?.jsPDF) throw new Error("PDF library could not load. Check your internet connection and reload.");
+    const doc = new window.jspdf.jsPDF({ orientation:"landscape", unit:"pt", format:[960, 540] });
+    const rgb = hex => [0, 2, 4].map(i => parseInt(hex.slice(i, i + 2), 16));
+    const clean = value => String(value ?? "").replace(/[–—−]/g, "-");
+    slides.forEach((model, index) => {
+        if(index) doc.addPage([960, 540], "landscape");
+        model.ops.forEach(op => {
+            if(op.type === "rect"){
+                doc.setFillColor(...rgb(op.color)).rect(op.x, op.y, op.w, op.h, "F");
+            } else if(op.type === "text"){
+                doc.setFont("helvetica", op.bold ? "bold" : "normal");
+                const room = op.w, size = Math.min(op.size, room / Math.max(.1, posbEm(clean(op.text))) * .98);
+                doc.setFontSize(size).setTextColor(...rgb(op.color));
+                const tx = op.align === "right" ? op.x + op.w : op.x;
+                doc.text(clean(op.text), tx, op.y + op.h / 2, { baseline:"middle", align:op.align === "right" ? "right" : "left" });
+            } else if(op.type === "table"){
+                const f = op.layout.f, lineH = f * 1.18, pad = f * .5;
+                dvpCells(op.tbl, op.layout, op.x, op.y).forEach(c => {
+                    doc.setFillColor(...rgb(c.fill)).setDrawColor(...rgb(DVP.line)).setLineWidth(.5).rect(c.x, c.y, c.w, c.h, "FD");
+                    doc.setFont("helvetica", c.bold ? "bold" : "normal").setFontSize(f).setTextColor(...rgb(c.color));
+                    const lines = posbWrap(clean(c.text), c.w, f);
+                    let ly = c.y + (c.h - lines.length * lineH) / 2 + lineH / 2;
+                    const tx = c.align === "center" ? c.x + c.w / 2 : c.align === "right" ? c.x + c.w - pad : c.x + pad;
+                    lines.forEach(line => { doc.text(line, tx, ly, { align:c.align, baseline:"middle" }); ly += lineH; });
+                });
+            }
+        });
+    });
+    return doc;
+}
+
+/* ---------- slide model builder (one division) ---------- */
+function dvpDividerSlide(divName, subtitle){
+    return { ops:[
+        { type:"rect", x:0, y:0, w:48, h:540, color:DVP.red },
+        { type:"rect", x:48, y:0, w:6, h:540, color:DVP.dark },
+        { type:"text", text:"DEPARTMENT OF POSTS  |  REGIONAL OFFICE INDORE", x:96, y:170, w:800, h:24, size:14, bold:true, color:DVP.muted },
+        { type:"text", text:divName + " Division", x:96, y:205, w:800, h:70, size:48, bold:true, color:DVP.red },
+        { type:"text", text:subtitle, x:96, y:285, w:800, h:30, size:18, color:DVP.ink }
+    ] };
+}
+
+function buildDivisionModel(period, divisionKey){
     const data = posbReportData(period, divisionKey, "");
     const group = data.groups[0];
     if(!group) throw new Error("Division data not found.");
     const ctx = data.ctx, d = group.division, divName = divLabel(d);
-    const ppt = new Pptx();
-    ppt.layout = "LAYOUT_WIDE";
-    ppt.author = "Department of Posts, Regional Office Indore";
-    ppt.title = divName + " Division - POSB Detailed Report";
     const A = DVP_AREA, W = A.W, availH = A.bottom - A.top;
     const yy = m => String(yearOfM(m)).slice(2);
     const monthTitle = ctx.months.length === 1 ? (MONTH_NAMES[ctx.lastM] || ctx.lastM) + " " + yearOfM(ctx.lastM) : periodLabel(period);
@@ -3466,27 +3569,33 @@ function buildDivisionPowerPoint(Pptx, period, divisionKey){
     const sdList = [...group.subdivisions].map(([sd, offices]) => ({ sd, offices }));
 
     function newSlide(title, subtitle){
-        const slide = ppt.addSlide();
-        slide.background = { color:DVP.white };
-        slide.addShape(ppt.ShapeType.rect, { x:0, y:0, w:13.333, h:.9, line:{color:DVP.red, transparency:100}, fill:{color:DVP.red} });
-        slide.addShape(ppt.ShapeType.rect, { x:0, y:.9, w:13.333, h:.05, line:{color:DVP.dark, transparency:100}, fill:{color:DVP.dark} });
-        slide.addText(pptxText(title), { x:.5, y:.08, w:12.33, h:.5, fontSize:26, bold:true, color:DVP.white, fontFace:"Arial", margin:0, valign:"middle", fit:"shrink" });
-        slide.addText(pptxText(subtitle), { x:.5, y:.56, w:12.33, h:.28, fontSize:13, color:DVP.soft, fontFace:"Arial", margin:0, valign:"middle", fit:"shrink" });
+        const slide = { ops:[
+            { type:"rect", x:0, y:0, w:960, h:65, color:DVP.red },
+            { type:"rect", x:0, y:65, w:960, h:3.6, color:DVP.dark },
+            { type:"text", text:title, x:36, y:6, w:888, h:36, size:26, bold:true, color:DVP.white },
+            { type:"text", text:subtitle, x:36, y:40, w:888, h:20, size:13, color:DVP.soft }
+        ] };
         slides.push(slide);
         return slide;
     }
+    function bar(slide, text, x, y, w){
+        const h = 22;
+        slide.ops.push({ type:"rect", x, y, w, h, color:DVP.pale }, { type:"rect", x, y, w:4.3, h, color:DVP.red },
+            { type:"text", text, x:x + 11.5, y, w:w - 14, h, size:13, bold:true, color:DVP.dark });
+        return h;
+    }
+    function drawTable(slide, tbl, layout, x, y){ slide.ops.push({ type:"table", tbl, layout, x, y }); }
     function tableOnSlide(slide, tbl, y, avail, fMax, fMin, stretch, x = A.x, width = W){
         dvpPrepare(tbl);
         const fit = dvpFit(tbl, width, avail, fMax, fMin) || dvpLayout(tbl, fMin, width);
         if(!fit) throw new Error("Table could not be laid out.");
         const layout = stretch ? dvpStretch(fit, avail, stretch) : fit;
-        dvpDraw(slide, tbl, layout, x, y);
+        drawTable(slide, tbl, layout, x, y);
         return layout.total;
     }
-    const cols = (...items) => items.map(i => typeof i === "string" ? { t:i } : i);
     const OPEN = "Opened", CLOSE = "Closed", NET = "Net Addition";
 
-    /* ---- 1. Division summary: Sub Division wise, current month ---- */
+    /* 1. Division summary: Sub Division wise, month */
     (function(){
         const slide = newSlide(divName + " Division - Sub Division Wise Summary", monthTitle + "   |   Data: " + ctx.curRange);
         const row = (label, offices, target, kind) => {
@@ -3499,7 +3608,7 @@ function buildDivisionPowerPoint(Pptx, period, divisionKey){
             {t:"Net Addition"}, {t:"% of Achievement", k:"pct", thr:ctx.pace}], rows }, A.top + 6, availH - 6, 20, 11, 1.1);
     })();
 
-    /* ---- 2. Sub Division cumulative ---- */
+    /* 2. Sub Division cumulative */
     (function(){
         const slide = newSlide(divName + " Division - Sub Division Cumulative Progress", "Cumulative up to " + monthTitle + "   |   Data: " + cumRange);
         const row = (label, offices, sd, kind) => {
@@ -3516,7 +3625,7 @@ function buildDivisionPowerPoint(Pptx, period, divisionKey){
         tableOnSlide(slide, { cols:head, rows }, A.top + 6, availH - 6, 16, 10, 1.1);
     })();
 
-    /* ---- per Sub Division pages ---- */
+    /* per Sub Division */
     const months = availableMonths.slice(0, availableMonths.indexOf(ctx.lastM) + 1);
     function monthTable(offices){
         const bo = offices.filter(o => o.officeClass === "BO");
@@ -3532,47 +3641,43 @@ function buildDivisionPowerPoint(Pptx, period, divisionKey){
             line("BO with Nil A/c Opening (No. of BOs)", per.map(p => p.nil), null)
         ] };
     }
-    function officeHead(){
-        return [{t:"Office Name", k:"text"}, {t:"Class", k:"text", center:true}, {t:OPEN, g:mShort}, {t:CLOSE, g:mShort}, {t:"Net", g:mShort},
-            {t:OPEN, g:"Cumulative (" + cumRange + ")"}, {t:CLOSE, g:"Cumulative (" + cumRange + ")"}, {t:"Net", g:"Cumulative (" + cumRange + ")"}];
-    }
-    function officeRow(o, kind){
+    const cumGroup = "Cumulative (" + cumRange + ")";
+    const officeHead = () => [{t:"Office Name", k:"text"}, {t:"Class", k:"text", center:true}, {t:OPEN, g:mShort}, {t:CLOSE, g:mShort}, {t:"Net", g:mShort},
+        {t:OPEN, g:cumGroup}, {t:CLOSE, g:cumGroup}, {t:"Net", g:cumGroup}];
+    function officeRow(o){
         const m = stat([o], ctx.months), c = stat([o], cumMonths);
-        return { cells:[o.officeName, o.officeClass, m.o, m.c, m.n, c.o, c.c, c.n], kind };
+        return { cells:[o.officeName, o.officeClass, m.o, m.c, m.n, c.o, c.c, c.n] };
     }
     function totalRow(label, offices, kind){
         const m = stat(offices, ctx.months), c = stat(offices, cumMonths);
         return { cells:[label, "", m.o, m.c, m.n, c.o, c.c, c.n], kind };
     }
-    function maxRowsThatFit(sample, tailRows, avail, fMin){
-        for(let n = sample.length; n > 0; n--){
-            const tbl = dvpPrepare({ cols:officeHead(), rows:[...sample.slice(0, n), ...tailRows] });
-            if(dvpLayout(tbl, fMin, W) && dvpLayout(tbl, fMin, W).total <= avail) return n;
-        }
+    function fitsAll(rows, tail, avail, f){
+        const tbl = dvpPrepare({ cols:officeHead(), rows:[...rows, ...tail] });
+        const layout = dvpLayout(tbl, f, W);
+        return !!layout && layout.total <= avail;
+    }
+    function maxRowsThatFit(sample, tail, avail, fMin){
+        for(let n = sample.length; n > 0; n--) if(fitsAll(sample.slice(0, n), tail, avail, fMin)) return n;
         return 0;
     }
     function bottomSlide(title, subtitle, sections, extraSD){
         const slide = newSlide(title, subtitle);
-        const gap = 10, bar = 22;
-        const each = (availH - 4 - gap * (sections.length - 1) - bar * sections.length) / sections.length;
+        const gap = 10, barH = 22;
+        const each = (availH - 4 - gap * (sections.length - 1) - barH * sections.length) / sections.length;
         let y = A.top + 4;
         sections.forEach(section => {
-            dvpBar(ppt, slide, section.label, A.x, y, W);
-            y += bar;
+            bar(slide, section.label, A.x, y, W);
+            y += barH;
             const head = [{t:"Rank", center:true, k:"text"}, {t:"Office Name", k:"text"}, ...(extraSD ? [{t:"Sub Division", k:"text"}] : []),
                 {t:"Office ID", k:"text"}, {t:OPEN}, {t:CLOSE}, {t:NET}];
-            const rows = section.items.length ? section.items.map((it, i) => ({ cells:[i + 1, it.office.officeName, ...(extraSD ? [it.office.subDivision] : []),
+            const rows = section.items.length ? section.items.map((it, i) => ({ cells:[String(i + 1), it.office.officeName, ...(extraSD ? [it.office.subDivision] : []),
                 it.office.officeId, it.s.o, it.s.c, it.s.n] })) : [{ cells:["-", "No " + section.cls + " available", ...(extraSD ? [""] : []), "", "", "", ""] }];
-            head[0].k = "text";
-            const tbl = { cols:head, rows };
-            // rank column stays a number but is centred
-            rows.forEach(r => { r.cells[0] = String(r.cells[0]); });
-            const used = tableOnSlide(slide, tbl, y, each, 15, 11, .9);
-            y += used + gap;
+            y += tableOnSlide(slide, { cols:head, rows }, y, each, 15, 11, .9) + gap;
         });
     }
-    function pickRank(offices, cls, months, ascending, n){
-        return offices.filter(o => o.officeClass === cls).map(o => ({ office:o, s:stat([o], months) }))
+    function pickRank(offices, cls, monthList, ascending, n){
+        return offices.filter(o => o.officeClass === cls).map(o => ({ office:o, s:stat([o], monthList) }))
             .sort((a, b) => (ascending ? a.s.n - b.s.n : b.s.n - a.s.n) || String(a.office.officeName).localeCompare(String(b.office.officeName))).slice(0, n);
     }
 
@@ -3582,16 +3687,19 @@ function buildDivisionPowerPoint(Pptx, period, divisionKey){
         const tail = [totalRow("Total Account from SO & HO", ordered, "sub"),
             totalRow("Account Status from BO (" + bo.length + " BOs)", bo, "sub"),
             totalRow("Total - " + sd + " Sub Division", offices, "grand")];
-        const rows = ordered.map(o => officeRow(o));
+        const rows = ordered.map(officeRow);
         const mt = monthTable(offices);
         dvpPrepare(mt);
         const mLay = dvpFit(mt, W, 170, 12, 9) || dvpLayout(mt, 9, W);
-        const barH = 22, gap = 10, reserved = mLay.total + barH + gap;
-        const cLast = maxRowsThatFit(rows, tail, availH - reserved, 10);
-        const cFull = Math.max(1, maxRowsThatFit(rows, [], availH, 10));
+        const barH = 22, gap = 10, reserved = mLay.total + barH + gap + 20;
+        // Month table stays on the office page only when everything fits there at a readable font; otherwise it gets its own slide.
+        const sameSlide = fitsAll(rows, tail, availH - 6 - reserved, 10);
+        const fMin = sameSlide ? 10 : 9;
         let sizes = [rows.length];
-        if(rows.length > cLast){
-            for(let p = 2; p < 60; p++){
+        if(!sameSlide && !fitsAll(rows, tail, availH - 6, fMin)){
+            const cLast = Math.max(1, maxRowsThatFit(rows, tail, availH - 6, fMin));
+            const cFull = Math.max(1, maxRowsThatFit(rows, [], availH - 6, fMin));
+            for(let p = 2; p < 80; p++){
                 const last = Math.min(cLast, Math.ceil(rows.length / p));
                 const rest = rows.length - last, per = Math.ceil(rest / (p - 1));
                 if(per <= cFull){ sizes = [...Array(p - 1).fill(per), last]; sizes[p - 2] = rest - per * (p - 2); break; }
@@ -3604,14 +3712,18 @@ function buildDivisionPowerPoint(Pptx, period, divisionKey){
             const slide = newSlide(sd + " Sub Division - Office Wise Account Status",
                 monthTitle + "   |   Cumulative: " + cumRange + (sizes.length > 1 ? "   |   Page " + (pageNo + 1) + " of " + sizes.length : ""));
             const tbl = { cols:officeHead(), rows:isLast ? [...part, ...tail] : part };
-            const avail = isLast ? availH - reserved - 20 : availH - 6;
-            const used = tableOnSlide(slide, tbl, A.top + 6, avail, 13, 10, isLast ? .5 : 1.2);
-            if(isLast){
+            const avail = isLast && sameSlide ? availH - 6 - reserved : availH - 6;
+            const used = tableOnSlide(slide, tbl, A.top + 6, avail, 13, fMin, isLast && sameSlide ? .5 : 1.2);
+            if(isLast && sameSlide){
                 const y = A.top + 6 + used + gap;
-                dvpBar(ppt, slide, "Month Wise Account Opening Summary - " + sd, A.x, y, W);
-                dvpDraw(slide, mt, mLay, A.x, y + barH);
+                bar(slide, "Month Wise Account Opening Summary - " + sd, A.x, y, W);
+                drawTable(slide, mt, mLay, A.x, y + barH);
             }
         });
+        if(!sameSlide){
+            const slide = newSlide(sd + " Sub Division - Month Wise Account Opening Summary", "Up to " + monthTitle + "   |   Data: " + cumRange);
+            tableOnSlide(slide, monthTable(offices), A.top + 6, availH - 6, 16, 9, .9);
+        }
         bottomSlide(sd + " Sub Division - Bottom 5 SO & BO", monthTitle,
             [{ label:"Bottom 5 SO - " + mShort, cls:"SO", items:pickRank(offices, "SO", ctx.months, true, 5) },
              { label:"Bottom 5 BO - " + mShort, cls:"BO", items:pickRank(offices, "BO", ctx.months, true, 5) }], false);
@@ -3620,7 +3732,7 @@ function buildDivisionPowerPoint(Pptx, period, divisionKey){
              { label:"Bottom 5 BO - Cumulative", cls:"BO", items:pickRank(offices, "BO", cumMonths, true, 5) }], false);
     });
 
-    /* ---- Division level Bottom 5 / Top 5 ---- */
+    /* Division level Bottom 5 / Top 5 */
     const all = group.offices;
     [[ "Bottom", true ], [ "Top", false ]].forEach(([word, ascending]) => {
         bottomSlide(divName + " Division - " + word + " 5 SO & BO", monthTitle,
@@ -3631,7 +3743,7 @@ function buildDivisionPowerPoint(Pptx, period, divisionKey){
              { label:word + " 5 BO - Cumulative", cls:"BO", items:pickRank(all, "BO", cumMonths, ascending, 5) }], true);
     });
 
-    /* ---- Sub Division ranking ---- */
+    /* Sub Division ranking */
     [[ false, "Monthly Ranking", monthTitle ], [ true, "Cumulative Ranking", "Cumulative: " + cumRange ]].forEach(([cumulative, label, sub]) => {
         const slide = newSlide(divName + " Division - Sub Division " + label, sub);
         const items = sdList.map(({sd, offices}) => {
@@ -3646,22 +3758,21 @@ function buildDivisionPowerPoint(Pptx, period, divisionKey){
         const t1 = { cols:[{t:"Rank", k:"text", center:true}, {t:"Sub Division", k:"text"}, {t:"Net Addition"}, {t:"% of Achievement", k:"pct", thr}], rows:rankRows(netSorted, "net") };
         const t2 = { cols:[{t:"Rank", k:"text", center:true}, {t:"Sub Division", k:"text"}, {t:"% of Achievement", k:"pct", thr}, {t:"Net Addition"}], rows:rankRows(pctSorted, "pct") };
         [t1, t2].forEach(dvpPrepare);
-        const bar = 22, avail = availH - 10 - bar;
+        const barH = 22, avail = availH - 10 - barH;
         const fit = Math.min(...[t1, t2].map(t => (dvpFit(t, half, avail, 16, 10) || dvpLayout(t, 10, half) || { f:10 }).f));
         [[t1, "Ranking by Net Addition", A.x], [t2, "Ranking by % of Achievement", A.x + half + 16]].forEach(([tbl, text, x]) => {
-            dvpBar(ppt, slide, text, x, A.top + 6, half);
+            bar(slide, text, x, A.top + 6, half);
             const layout = dvpStretch(dvpLayout(tbl, fit, half) || dvpLayout(tbl, 10, half), avail, .6);
-            dvpDraw(slide, tbl, layout, x, A.top + 6 + bar + 4);
+            drawTable(slide, tbl, layout, x, A.top + 6 + barH + 4);
         });
     });
 
-    /* ---- complete list of BO / SO / HO ---- */
+    /* complete list of BO / SO / HO */
     (function(){
         const sorted = [];
         sdList.forEach(({sd, offices}) => [...offices].sort(byName).forEach(o => sorted.push(o)));
         const head = () => [{t:"Sr.", k:"text", center:true}, {t:"Sub Division", k:"text"}, {t:"Office Name", k:"text"}, {t:"Class", k:"text", center:true},
-            {t:OPEN, g:mShort}, {t:CLOSE, g:mShort}, {t:"Net", g:mShort},
-            {t:OPEN, g:"Cumulative (" + cumRange + ")"}, {t:CLOSE, g:"Cumulative (" + cumRange + ")"}, {t:"Net", g:"Cumulative (" + cumRange + ")"}];
+            {t:OPEN, g:mShort}, {t:CLOSE, g:mShort}, {t:"Net", g:mShort}, {t:OPEN, g:cumGroup}, {t:CLOSE, g:cumGroup}, {t:"Net", g:cumGroup}];
         const rowOf = (o, i) => { const m = stat([o], ctx.months), c = stat([o], cumMonths);
             return { cells:[String(i + 1), o.subDivision, o.officeName, o.officeClass, m.o, m.c, m.n, c.o, c.c, c.n] }; };
         const rows = sorted.map(rowOf);
@@ -3669,8 +3780,7 @@ function buildDivisionPowerPoint(Pptx, period, divisionKey){
             return { cells:["", divName + " Division Total", "", "", m.o, m.c, m.n, c.o, c.c, c.n], kind:"grand" }; })();
         let cap = 1;
         for(let n = rows.length; n > 0; n--){
-            const tbl = dvpPrepare({ cols:head(), rows:rows.slice(0, n) });
-            const lay = dvpLayout(tbl, 10, W);
+            const lay = dvpLayout(dvpPrepare({ cols:head(), rows:rows.slice(0, n) }), 10, W);
             if(lay && lay.total <= availH - 6){ cap = n; break; }
         }
         const pages = Math.max(1, Math.ceil((rows.length + 1) / cap));
@@ -3680,50 +3790,61 @@ function buildDivisionPowerPoint(Pptx, period, divisionKey){
             const last = p === pages - 1;
             const slide = newSlide(divName + " Division - Complete BO / SO / HO List",
                 monthTitle + "   |   Cumulative: " + cumRange + (pages > 1 ? "   |   Page " + (p + 1) + " of " + pages : ""));
-            const tbl = { cols:head(), rows:last ? [...part, grandRow] : part };
-            tableOnSlide(slide, tbl, A.top + 6, availH - 6, 12, 8.5, .35);
+            tableOnSlide(slide, { cols:head(), rows:last ? [...part, grandRow] : part }, A.top + 6, availH - 6, 12, 9, .35);
         }
     })();
 
-    /* ---- footers ---- */
-    slides.forEach((slide, i) => {
-        slide.addShape(ppt.ShapeType.rect, { x:.5, y:7.08, w:12.33, h:.01, line:{color:DVP.line, transparency:100}, fill:{color:DVP.line} });
-        slide.addText("Department of Posts  |  Regional Office Indore  |  " + divName + " Division", { x:.5, y:7.14, w:9, h:.22, fontSize:10, color:DVP.muted, fontFace:"Arial", margin:0 });
-        slide.addText((i + 1) + " / " + slides.length, { x:11.33, y:7.14, w:1.5, h:.22, fontSize:10, color:DVP.muted, align:"right", fontFace:"Arial", margin:0 });
-    });
-    return ppt;
+    /* footers */
+    slides.forEach((slide, i) => slide.ops.push(
+        { type:"rect", x:36, y:509.8, w:888, h:.8, color:DVP.line },
+        { type:"text", text:"Department of Posts  |  Regional Office Indore  |  " + divName + " Division", x:36, y:514, w:650, h:16, size:10, color:DVP.muted },
+        { type:"text", text:(i + 1) + " / " + slides.length, x:816, y:514, w:108, h:16, size:10, color:DVP.muted, align:"right" }));
+    return { divName, slides, divider:dvpDividerSlide(divName, "POSB Detailed Report  |  " + monthTitle) };
 }
 
-async function downloadDivisionPPT(){
+async function downloadDivisionReport(format){
     const get = id => document.getElementById(id);
-    const status = get("posbExportStatus");
-    const period = get("posbExportPeriod").value || availableMonths.at(-1);
-    const chosen = get("posbExportDivision").value;
+    const status = get("divExportStatus");
+    const period = get("divExportPeriod").value || availableMonths.at(-1);
+    const chosen = get("divExportDivision").value;
     const targets = chosen ? [chosen] : posbScopeGroups("All", "").map(g => g.division);
-    const buttons = [get("posbBuildPDF"), get("posbBuildPPT"), get("posbBuildDivPPT")];
+    const buttons = [get("divBuildPPT"), get("divBuildPDF")];
     buttons.forEach(b => b.disabled = true);
     try {
-        const Pptx = await loadPosbPowerPoint();
-        for(let i = 0; i < targets.length; i++){
-            status.textContent = "Division PPT ban rahi hai: " + divLabel(targets[i]) + " (" + (i + 1) + "/" + targets.length + ")…";
-            await new Promise(r => setTimeout(r, 30));
-            const ppt = buildDivisionPowerPoint(Pptx, period, targets[i]);
-            const name = ("Division_" + divLabel(targets[i]) + "_" + period + "_" + yearOfM(periodCtx(period).lastM)).replace(/[^a-zA-Z0-9_-]+/g, "_");
-            const bytes = await ppt.write({ outputType:"uint8array" });
+        status.textContent = "Report ban rahi hai…";
+        await new Promise(r => setTimeout(r, 30));
+        const models = targets.map(t => buildDivisionModel(period, t));
+        const slides = models.length > 1 ? models.flatMap(m => [m.divider, ...m.slides]) : models[0].slides;
+        const year = yearOfM(periodCtx(period).lastM);
+        const name = ((chosen ? "Division_" + divLabel(chosen) : "All_Divisions") + "_" + period + "_" + year).replace(/[^a-zA-Z0-9_-]+/g, "_");
+        const title = (chosen ? divLabel(chosen) + " Division" : "Indore Region - All Divisions") + " - POSB Detailed Report";
+        if(format === "pdf"){
+            dvpRenderPDF(slides).save(name + ".pdf");
+        } else {
+            const Pptx = await loadPosbPowerPoint();
+            const bytes = await dvpRenderPPT(Pptx, slides, title).write({ outputType:"uint8array" });
             if(bytes[0] !== 0x50 || bytes[1] !== 0x4B) throw new Error("PowerPoint file could not be generated.");
             const url = URL.createObjectURL(new Blob([bytes], { type:"application/vnd.openxmlformats-officedocument.presentationml.presentation" }));
             const link = document.createElement("a");
             link.href = url; link.download = name + ".pptx";
             document.body.appendChild(link); link.click(); link.remove();
             setTimeout(() => URL.revokeObjectURL(url), 60000);
-            if(i < targets.length - 1) await new Promise(r => setTimeout(r, 700));
         }
-        status.textContent = targets.length + " division PPT download ho gayi.";
+        status.textContent = slides.length + " slide(s) ki " + format.toUpperCase() + " download ho gayi.";
     } catch(error) {
         status.textContent = "Export failed. " + error.message;
     } finally {
         buttons.forEach(b => b.disabled = false);
     }
+}
+function openDivisionExport(){
+    if(!availableMonths.length) return alert("POSB data is still loading.");
+    const get = id => document.getElementById(id);
+    const picked = get("sumMonth").value;
+    mappingOptions("divExportPeriod", periodOrder.map(key => [key, periodLabel(key)]), "Select period", periodDefs[picked] ? picked : availableMonths.at(-1));
+    mappingOptions("divExportDivision", posbScopeGroups("All", "").map(g => [g.division, divLabel(g.division)]), "All Divisions (one PPT / PDF)", get("divExportDivision").value);
+    get("divExportStatus").textContent = "";
+    get("divisionExportDialog").showModal();
 }
 
 initApp();
