@@ -1,4 +1,4 @@
- <!doctype html>
+<!doctype html>
 <html lang="en">
 <head>
     <meta charset="UTF-8">
@@ -123,6 +123,9 @@
         </button>
         <button onclick="switchTab('compare')" id="tabBtnCompare" class="bg-slate-50 hover:bg-slate-100 text-slate-700 text-xs font-bold px-3.5 py-1.5 rounded-lg transition flex items-center gap-1.5 border border-slate-200 cursor-pointer">
             <span>📈</span> Multi-Month Compare
+        </button>
+        <button type="button" onclick="openPosbExport()" id="tabBtnPosbExport" class="bg-rose-800 hover:bg-rose-900 text-white text-xs font-bold px-3.5 py-1.5 rounded-lg shadow transition flex items-center gap-1.5 border border-rose-900 cursor-pointer">
+            <span>📑</span> PPT / PDF
         </button>
     </div>
 </nav>
@@ -2799,6 +2802,7 @@ function posbMatrixGrids(key, data, months){
     return (regional ? [scoped] : groups).map(item =>
         posbFilesReport(key,data,head,[block(item)],{title:regional && !data.allRegion ? data.scope + " Month-wise Target / Achievement" :
             (regional ? POSB_REPORT_TITLES[key] : "Month-wise Summary: " + item.label), numericFrom:2,
+            ownPage:!regional && groups.length > 1,
             footer:posbRow([item.label,"Cumulative Total",...add(targets(item,months),posbReportTotals(item.offices,months).n)],"grand")}));
 }
 
@@ -2840,18 +2844,6 @@ function selectPosbExports(value){
     document.querySelectorAll('input[name="posbReportExport"]').forEach(input => input.checked = value);
 }
 
-function posbReportColumns(report){
-    const weights = report.head.map((header,index) => {
-        if(index < report.numericFrom){
-            if(header === "Rank") return .55;
-            if(header.includes(" ID")) return 1.05;
-            return header === "Office" ? 2.15 : 1.7;
-        }
-        return header.length > 16 ? 1.14 : 1;
-    });
-    const total = weights.reduce((sum,weight) => sum + weight,0);
-    return weights.map(weight => weight / total);
-}
 function posbDisplay(value, header, isNumber){
     if(value == null) return "-";
     if(typeof value !== "number" || !isNumber) return String(value);
@@ -2869,78 +2861,248 @@ function posbCellLook(report,row,index,position){
     }
     return { fill, color:theme.ink, bold:!!row.kind || index === 0 };
 }
-function paginatePosb(report){
-    const widths = posbReportColumns(report);
-    const fontSize = widths.length > 12 ? 8 : widths.length > 8 ? 9 : 10;
-    const width = 12.18, maxHeight = report.note ? 5.12 : 5.30;
-    const lines = (value,index) => {
-        const chars = Math.max(5,Math.floor((width * widths[index] - .18) * 72 / (fontSize * .62)));
-        return Math.max(...String(value).split("\n").map(line => Math.max(1,Math.ceil(line.length / chars))));
-    };
-    const height = (cells,head) => {
-        const n = Math.max(...cells.map((v,index) => lines(head ? v : posbDisplay(v,report.head[index],index >= report.numericFrom),index)));
-        return Math.max(head ? .43 : .27, .10 + fontSize * 1.25 / 72 * n);
-    };
-    const headerHeight = height(report.head,true);
-    const pack = row => ({ row, height:height(row.cells,false) });
-    const blocks = report.blocks.filter(block => block.length).map(block => block.map(pack));
-    if(report.footer){
-        if(!blocks.length) blocks.push([]);
-        blocks.at(-1).push(pack(report.footer));
-    }
-    if(!blocks.length) blocks.push([pack(posbRow(["No matching rows", ...Array(widths.length-1).fill("")]))]);
-    const capacity = maxHeight - headerHeight;
-    const pages = [];
-    let rows = [], used = 0;
-    const flush = () => {
-        if(rows.length) pages.push(rows);
-        rows = []; used = 0;
-    };
-    const append = entries => {
-        const h = entries.reduce((total,entry) => total + entry.height,0);
-        if(used + h > capacity) flush();
-        rows.push(...entries); used += h;
-    };
-    for(const block of blocks){
-        if(block.reduce((sum,entry) => sum + entry.height,0) <= capacity){
-            append(block);
-            continue;
-        }
-        // Oversized blocks split between rows. Keep subtotals and grand totals attached to preceding data.
-        let tail = block.length;
-        while(tail > 0 && block[tail-1].row.kind) tail--;
-        const keep = Math.max(0,tail-1);
-        block.slice(0,keep).forEach(entry => append([entry]));
-        append(block.slice(keep));
-    }
-    flush();
-    return {pages,widths,fontSize,headerHeight};
-}
 function posbPdfColor(hex){
     return [0,2,4].map(index => parseInt(hex.slice(index,index+2),16));
 }
 function posbPdfText(value){ return String(value ?? "").replace(/[–—−]/g,"-"); }
 function posbPdfHeader(doc,title,subtitle){
     const theme = POSB_THEME, width = doc.internal.pageSize.getWidth();
-    doc.setFillColor(...posbPdfColor(theme.navy)).rect(0,0,width,29,"F");
-    doc.setFillColor(...posbPdfColor(theme.red)).rect(0,0,width,2.4,"F");
-    doc.setFillColor(...posbPdfColor(theme.gold)).rect(11,27,27,1.15,"F");
+    const mm = value => value * 72 / 25.4 / doc.internal.scaleFactor;
+    doc.setFillColor(...posbPdfColor(theme.navy)).rect(0,0,width,mm(29),"F");
+    doc.setFillColor(...posbPdfColor(theme.red)).rect(0,0,width,mm(2.4),"F");
+    doc.setFillColor(...posbPdfColor(theme.gold)).rect(mm(11),mm(27),mm(27),mm(1.15),"F");
     doc.setFont("helvetica","bold").setFontSize(8.5).setTextColor(255,255,255);
-    doc.text("DEPARTMENT OF POSTS  /  REGIONAL OFFICE INDORE",11,8);
-    doc.setFontSize(title.length > 63 ? 13 : 16).text(posbPdfText(title),11,16,{maxWidth:width-22});
-    doc.setFont("helvetica","normal").setFontSize(8).text(posbPdfText(subtitle),11,23,{maxWidth:width-22});
+    doc.text("DEPARTMENT OF POSTS  /  REGIONAL OFFICE INDORE",mm(11),mm(8));
+    doc.setFontSize(title.length > 63 ? 13 : 16).text(posbPdfText(title),mm(11),mm(16),{maxWidth:width - mm(22)});
+    doc.setFont("helvetica","normal").setFontSize(8).text(posbPdfText(subtitle),mm(11),mm(23),{maxWidth:width - mm(22)});
 }
 function posbPdfFooters(doc){
     const count = doc.getNumberOfPages();
+    const mm = value => value * 72 / 25.4 / doc.internal.scaleFactor;
     for(let page = 1;page <= count;page++){
         doc.setPage(page);
-        const size = doc.internal.pageSize, y = size.getHeight()-8, x = size.getWidth()-11;
-        doc.setDrawColor(203,213,225).setLineWidth(.23).line(11,y-3,x,y-3);
+        const size = doc.internal.pageSize, y = size.getHeight() - mm(8), x = size.getWidth() - mm(11);
+        doc.setDrawColor(203,213,225).setLineWidth(.23).line(mm(11),y - mm(3),x,y - mm(3));
         doc.setTextColor(82,99,121).setFont("helvetica","normal").setFontSize(8);
-        doc.text("POSB PERFORMANCE  /  INDORE REGION",11,y);
+        doc.text("POSB PERFORMANCE  /  INDORE REGION",mm(11),y);
         doc.text(page + " / " + count,x,y,{align:"right"});
     }
 }
+
+/* ================= POSB page layout engine (shared by PDF and PPT) =================
+   All sizes are in points. A report is split into pages only when it cannot fit on one page
+   even at the smallest readable font. Big reports always start on a fresh page and are split
+   into equal-looking parts; small reports share a page. Every page then gets the largest font
+   (and, if needed, taller rows) that makes the tables fill the page. */
+const POSB_LAYOUT = {
+    ppt:{ W:876.96, x:41.4, top:121.7, bottom:503, fMin:7.5, fGood:9, fPack:9.5, fMax:13, titleBar:21, gap:9 },
+    pdf:{ W:779.5, x:31.2, top:98, bottom:556, fMin:7, fGood:8, fPack:9, fMax:11.5, titleBar:19, gap:8 }
+};
+const posbEmCache = new Map();
+let posbEmDoc = null;
+function posbEm(text){
+    text = String(text);
+    let value = posbEmCache.get(text);
+    if(value != null) return value;
+    try {
+        if(!posbEmDoc){ posbEmDoc = new window.jspdf.jsPDF({unit:"pt"}); posbEmDoc.setFont("helvetica","bold"); }
+        value = posbEmDoc.getStringUnitWidth(text);
+    } catch(error) { value = text.length * .58; }
+    posbEmCache.set(text,value);
+    return value;
+}
+const posbSum = list => list.reduce((total,value) => total + value,0);
+
+function posbPrep(report){
+    const head = report.head.map(posbPdfText);
+    const blocks = report.blocks.filter(block => block.length).map(block => block.slice());
+    if(report.footer){ if(!blocks.length) blocks.push([]); blocks[blocks.length-1].push(report.footer); }
+    if(!blocks.length) blocks.push([posbRow(["No matching rows",...Array(Math.max(0,head.length-1)).fill("")])]);
+    const rows = blocks.flat();
+    const text = rows.map(row => row.cells.map((value,i) =>
+        posbPdfText(posbDisplay(value,report.head[i],i >= report.numericFrom))));
+    const nat = Array(head.length).fill(0), min = Array(head.length).fill(0);
+    const longestWord = value => Math.max(0,...String(value).split(/\s+/).filter(Boolean).map(posbEm));
+    head.forEach((label,i) => {
+        const full = posbEm(label), word = longestWord(label);
+        min[i] = word;
+        nat[i] = Math.min(full,Math.max(word,full / 2 + .6));
+    });
+    text.forEach(cells => cells.forEach((value,i) => {
+        const full = posbEm(value);
+        nat[i] = Math.max(nat[i],full);
+        min[i] = Math.max(min[i],i < report.numericFrom ? longestWord(value) : full);
+    }));
+    return {report,head,blocks,rows,text,nat,min};
+}
+function posbColumnWidths(prep, f, width){
+    const pad = f * .95, k = f * 1.035;
+    const nat = prep.nat.map(value => value * k + pad), min = prep.min.map(value => value * k + pad);
+    const sumNat = posbSum(nat), sumMin = posbSum(min);
+    if(sumMin > width + .01) return null;
+    if(sumNat <= width) return nat.map(value => value + (width - sumNat) * value / sumNat);
+    const share = (width - sumMin) / (sumNat - sumMin);
+    return min.map((value,i) => value + (nat[i] - value) * share);
+}
+function posbWrap(value, columnWidth, f){
+    const room = columnWidth - f * .95, k = f * 1.035, lines = [];
+    for(const paragraph of String(value).split("\n")){
+        let line = "";
+        for(const word of paragraph.split(/\s+/).filter(Boolean)){
+            const trial = line ? line + " " + word : word;
+            if(!line || posbEm(trial) * k <= room) line = trial;
+            else { lines.push(line); line = word; }
+        }
+        lines.push(line);
+    }
+    return lines;
+}
+function posbLayout(prep, f, width){
+    const widths = posbColumnWidths(prep,f,width);
+    if(!widths) return null;
+    const lineHeight = f * 1.18, padding = f * .34;
+    const height = (cells,extra) => Math.max(...cells.map((value,i) => posbWrap(value,widths[i],f).length)) * lineHeight + padding * 2 + extra;
+    return {f, widths, headH:height(prep.head,f * .1), rowHs:prep.text.map(cells => height(cells,0))};
+}
+function posbTableHeight(layout, rowIndexes){
+    return layout.headH + rowIndexes.reduce((total,index) => total + layout.rowHs[index],0);
+}
+function posbBestFont(prep, rowIndexes, width, capacity, fHigh, fLow){
+    for(let f = fHigh;f >= fLow - 1e-9;f -= .25){
+        const layout = posbLayout(prep,f,width);
+        if(layout && posbTableHeight(layout,rowIndexes) <= capacity) return {f,layout};
+    }
+    return null;
+}
+function posbUnits(prep, layout, limit){
+    const units = [];
+    let at = 0;
+    prep.blocks.forEach(block => {
+        const indexes = block.map((_,j) => at + j);
+        at += block.length;
+        const height = posbSum(indexes.map(i => layout.rowHs[i]));
+        if(height <= limit){ units.push({indexes,height}); return; }
+        let atom = [];
+        const flush = () => { if(atom.length){ units.push({indexes:atom,height:posbSum(atom.map(i => layout.rowHs[i]))}); atom = []; } };
+        indexes.forEach(i => { if(!prep.rows[i].kind) flush(); atom.push(i); });
+        flush();
+    });
+    return units;
+}
+function posbPartition(units, parts){
+    const total = posbSum(units.map(unit => unit.height));
+    const count = limit => {
+        let used = 0, n = 1;
+        for(const unit of units){
+            if(used + unit.height > limit && used > 0){ n++; used = 0; }
+            used += unit.height;
+        }
+        return n;
+    };
+    let low = Math.max(total / parts,...units.map(unit => unit.height)), high = total;
+    for(let i = 0;i < 40;i++){
+        const middle = (low + high) / 2;
+        if(count(middle) <= parts) high = middle; else low = middle;
+    }
+    const groups = [];
+    let current = [], used = 0;
+    for(const unit of units){
+        if(used + unit.height > high + 1e-6 && current.length){ groups.push(current); current = []; used = 0; }
+        current.push(...unit.indexes); used += unit.height;
+    }
+    groups.push(current);
+    return groups;
+}
+function posbPlan(reports, target){
+    const L = POSB_LAYOUT[target], capacity = L.bottom - L.top, parts = [];
+    for(const report of reports){
+        const prep = posbPrep(report), noteH = report.note ? 14 : 0, all = prep.rows.map((_,i) => i);
+        let fCap = L.fMax;
+        while(fCap > 4.5 && !posbLayout(prep,fCap,L.W)) fCap -= .25;
+        const fLow = Math.min(L.fMin,fCap), fHigh = Math.min(L.fMax,fCap);
+        const single = posbBestFont(prep,all,L.W,capacity - noteH,fHigh,fLow);
+        const layout = posbLayout(prep,fLow,L.W), room = capacity - noteH - layout.headH;
+        const units = posbUnits(prep,layout,room);
+        const maxPart = groups => Math.max(...groups.map(group => posbSum(group.map(i => layout.rowHs[i]))));
+        const worst = list => Math.min(...list.map(group => posbBestFont(prep,group,L.W,capacity - noteH,fHigh,fLow)?.f ?? fLow));
+        let groups = null;
+        if(single){
+            // Fits one page, but only with tiny text: split at row-group boundaries when that is clearly more readable.
+            if(single.f < L.fGood && units.length > 1){
+                const two = posbPartition(units,2);
+                if(two.length > 1 && worst(two) >= single.f + 2) groups = two;
+            }
+        } else {
+            let count = Math.max(1,Math.ceil(posbSum(units.map(unit => unit.height)) / room));
+            groups = posbPartition(units,count);
+            while(maxPart(groups) > room && count < units.length){ count++; groups = posbPartition(units,count); }
+            if(count <= 6 && worst(groups) < L.fGood){
+                const wider = posbPartition(units,count + 1);
+                if(wider.length > groups.length && worst(wider) >= worst(groups) + .5) groups = wider;
+            }
+        }
+        if(!groups){
+            parts.push({report,prep,rows:all,partNo:1,partCount:1,fPack:Math.min(L.fPack,single.f),fCap,noteH,ownPage:!!report.ownPage});
+            continue;
+        }
+        const uniform = worst(groups);
+        groups.forEach((rows,k) => parts.push({report,prep,rows,partNo:k + 1,partCount:groups.length,fPack:Math.min(fLow,uniform),fCap,fMaxPage:uniform,
+            noteH:k === groups.length - 1 ? noteH : 0,forceNew:true,lastOfMany:k === groups.length - 1}));
+    }
+    const pages = [];
+    const used = page => posbSum(page.sections.map(s => s.hp + s.noteH)) + (page.sections.length > 1 ? page.sections.length * (L.titleBar + L.gap) : 0);
+    for(const part of parts){
+        const layout = posbLayout(part.prep,part.fPack,L.W);
+        part.hp = posbTableHeight(layout,part.rows);
+        let page = pages.at(-1);
+        const fits = page && !page.locked && !part.forceNew && !part.ownPage && (() => {
+            const count = page.sections.length + 1;
+            return posbSum(page.sections.map(s => s.hp + s.noteH)) + part.hp + part.noteH + count * (L.titleBar + L.gap) <= capacity;
+        })();
+        if(!fits){ page = {sections:[],locked:false}; pages.push(page); }
+        page.sections.push(part);
+        if(part.ownPage || (part.partCount > 1 && !part.lastOfMany)) page.locked = true;
+    }
+    return pages.map(page => posbFinalizePage(page,L));
+}
+function posbFinalizePage(page, L){
+    const capacity = L.bottom - L.top, multi = page.sections.length > 1;
+    const available = capacity - posbSum(page.sections.map(s => s.noteH)) - (multi ? page.sections.length * (L.titleBar + L.gap) : 0);
+    const fHigh = Math.min(L.fMax,...page.sections.map(s => s.fMaxPage ?? s.fCap)), fLow = Math.min(...page.sections.map(s => s.fPack));
+    const total = layouts => posbSum(layouts.map((layout,i) => posbTableHeight(layout,page.sections[i].rows)));
+    let f = fHigh, layouts = null;
+    for(;f >= fLow - 1e-9;f -= .25){
+        const attempt = page.sections.map(section => posbLayout(section.prep,f,L.W));
+        if(attempt.every(Boolean) && total(attempt) <= available){ layouts = attempt; break; }
+    }
+    if(!layouts){ f = fLow; layouts = page.sections.map(section => posbLayout(section.prep,f,L.W)); }
+    const rowCount = posbSum(page.sections.map(section => section.rows.length + 1));
+    const extra = Math.max(0,Math.min((available - total(layouts)) / rowCount,f * 1.7));
+    let y = L.top;
+    const placed = page.sections.map((section,i) => {
+        const layout = layouts[i], rowHs = section.rows.map(index => layout.rowHs[index] + extra), headH = layout.headH + extra;
+        const item = {part:section,f,widths:layout.widths,headH,rowHs,titleY:y,tableY:y + (multi ? L.titleBar : 0)};
+        y = item.tableY + headH + posbSum(rowHs) + section.noteH + (multi ? L.gap : 0);
+        return item;
+    });
+    return {multi,sections:placed};
+}
+function posbSectionLabel(part){
+    return part.report.title + (part.partCount > 1 ? "  |  Part " + part.partNo + " of " + part.partCount : "");
+}
+function posbPageTitles(page){
+    const first = page.sections[0].part;
+    return page.multi ? {title:"POSB Performance Reports",subtitle:first.report.subtitle} :
+        {title:"POSB · " + first.report.title,subtitle:first.report.subtitle + (first.partCount > 1 ? "  |  Part " + first.partNo + " of " + first.partCount : "")};
+}
+function posbSectionCells(section){
+    const {part} = section, report = part.report;
+    return part.rows.map((index,position) => {
+        const row = part.prep.rows[index];
+        return row.cells.map((_,i) => ({text:part.prep.text[index][i],look:posbCellLook(report,row,i,position),left:i < report.numericFrom}));
+    });
+}
+
 function exportDetailedOfficePDF(){
     const month = document.getElementById("offMonth").value;
     if(!periodDefs[month] || !currentOfficeDataList.length) return alert("No office rows match the current filters.");
@@ -2956,49 +3118,54 @@ function exportDetailedOfficePDF(){
     try { savePosbPDF([report],"POSB_Detailed_Office_" + month); }
     catch(error){alert(error.message);}
 }
-function newPosbPDF(orientation){
+function newPosbPDF(orientation, unit = "mm"){
     if(!window.jspdf?.jsPDF) throw new Error("PDF library could not load. Check your internet connection and reload.");
-    const doc = new window.jspdf.jsPDF(orientation,"mm","a4");
+    const doc = new window.jspdf.jsPDF(orientation,unit,"a4");
     if(!doc.autoTable) throw new Error("PDF table library could not load. Reload the dashboard.");
     return doc;
 }
-function savePosbPDF(reports,filename){
-    const orientation = report => report.head.length <= 7 ? "portrait" : "landscape";
-    const doc = newPosbPDF(orientation(reports[0]));
-    const theme = POSB_THEME;
-    let first = true;
-    for(const report of reports){
-        const plan = paginatePosb(report);
-        plan.pages.forEach((rows,index) => {
-            if(!first) doc.addPage("a4",orientation(report));
-            first = false;
-            const width = doc.internal.pageSize.getWidth() - 22;
-            const suffix = plan.pages.length > 1 ? "  |  Part " + (index+1) + " of " + plan.pages.length : "";
-            const title = "POSB · " + report.title;
-            doc.autoTable({
-                head:[report.head.map(posbPdfText)],
-                body:rows.map(({row}) => row.cells.map((value,i) => posbPdfText(posbDisplay(value,report.head[i],i>=report.numericFrom)))),
-                startY:34, margin:{top:34,bottom:report.note ? 23 : 14,left:11,right:11}, theme:"grid", rowPageBreak:"avoid",
-                styles:{fontSize:report.head.length <= 7 ? 9.1 : Math.min(9,plan.fontSize),cellPadding:1.6,lineWidth:.21,
-                    valign:"middle",lineColor:posbPdfColor(theme.line),halign:"center",overflow:"linebreak"},
-                headStyles:{fillColor:posbPdfColor(theme.navy),textColor:255,fontStyle:"bold"},
-                columnStyles:Object.fromEntries(plan.widths.map((value,i) => [i,{cellWidth:width*value,halign:i<report.numericFrom ? "left" : "right"}])),
-                didParseCell:({section,row,column,cell}) => {
-                    if(section !== "body") return;
-                    const look = posbCellLook(report,rows[row.index].row,column.index,row.index);
-                    Object.assign(cell.styles,{fillColor:posbPdfColor(look.fill),textColor:posbPdfColor(look.color),fontStyle:look.bold?"bold":"normal"});
-                },
-                didDrawPage:() => {
-                    posbPdfHeader(doc,title,report.subtitle + suffix);
-                    if(report.note){
-                        const y = doc.internal.pageSize.getHeight()-15;
-                        doc.setFontSize(8).setFont("helvetica","normal").setTextColor(82,99,121);
-                        doc.text(posbPdfText(report.note),11,y,{maxWidth:width});
-                    }
-                }
-            });
-        });
+function posbDrawPdfSection(doc, section, L){
+    const theme = POSB_THEME, {f,widths,headH,rowHs,part} = section, pad = f * .475, lineHeight = f * 1.18;
+    let y = section.tableY;
+    const cell = (value,x,width,height,fill,color,bold,align) => {
+        doc.setFillColor(...posbPdfColor(fill)).setDrawColor(...posbPdfColor(theme.line)).setLineWidth(.4).rect(x,y,width,height,"FD");
+        doc.setFont("helvetica",bold ? "bold" : "normal").setFontSize(f).setTextColor(...posbPdfColor(color));
+        const lines = posbWrap(value,width,f);
+        let lineY = y + (height - lines.length * lineHeight) / 2 + lineHeight / 2;
+        const textX = align === "center" ? x + width / 2 : align === "right" ? x + width - pad : x + pad;
+        for(const line of lines){ doc.text(line,textX,lineY,{align,baseline:"middle"}); lineY += lineHeight; }
+    };
+    let x = L.x;
+    part.prep.head.forEach((label,i) => { cell(label,x,widths[i],headH,theme.navy,theme.white,true,"center"); x += widths[i]; });
+    y += headH;
+    posbSectionCells(section).forEach((cells,r) => {
+        x = L.x;
+        cells.forEach((item,i) => { cell(item.text,x,widths[i],rowHs[r],item.look.fill,item.look.color,item.look.bold,item.left ? "left" : "right"); x += widths[i]; });
+        y += rowHs[r];
+    });
+    if(part.noteH){
+        doc.setFont("helvetica","normal").setFontSize(8).setTextColor(...posbPdfColor(theme.muted));
+        doc.text(posbPdfText(part.report.note),L.x,y + 9,{maxWidth:L.W});
     }
+}
+function posbDrawPdfTitleBar(doc, section, L){
+    const theme = POSB_THEME;
+    doc.setFillColor(...posbPdfColor(theme.subtotal)).rect(L.x,section.titleY,L.W,L.titleBar,"F");
+    doc.setFillColor(...posbPdfColor(theme.red)).rect(L.x,section.titleY,3.5,L.titleBar,"F");
+    doc.setFont("helvetica","bold").setFontSize(10.5).setTextColor(...posbPdfColor(theme.navy));
+    doc.text(posbPdfText(posbSectionLabel(section.part)),L.x + 10,section.titleY + L.titleBar / 2,{baseline:"middle",maxWidth:L.W - 16});
+}
+function savePosbPDF(reports, filename){
+    const doc = newPosbPDF("landscape","pt"), L = POSB_LAYOUT.pdf;
+    posbPlan(reports,"pdf").forEach((page,index) => {
+        if(index) doc.addPage("a4","landscape");
+        const {title,subtitle} = posbPageTitles(page);
+        posbPdfHeader(doc,title,subtitle);
+        page.sections.forEach(section => {
+            if(page.multi) posbDrawPdfTitleBar(doc,section,L);
+            posbDrawPdfSection(doc,section,L);
+        });
+    });
     posbPdfFooters(doc);
     doc.save(filename + ".pdf");
 }
@@ -3082,40 +3249,45 @@ function buildPosbPowerPoint(Pptx, reports){
     ppt.layout = "LAYOUT_WIDE";
     ppt.author = "Department of Posts, Regional Office Indore";
     ppt.title = "POSB Performance Reports";
-    const theme = POSB_THEME, left = .575, tableWidth = 12.18;
+    const theme = POSB_THEME, L = POSB_LAYOUT.ppt, inch = value => Math.round(value / 72 * 10000) / 10000;
+    const left = inch(L.x), tableWidth = inch(L.W);
     const rect = (slide,x,y,w,h,color) =>
         slide.addShape(ppt.ShapeType.rect,{x,y,w,h,line:{color,transparency:100},fill:{color}});
-    let page = 0;
-    for(const report of reports){
-        const plan = paginatePosb(report);
-        plan.pages.forEach((rows,index) => {
-            const slide = ppt.addSlide();
-            slide.background = {color:theme.white};
-            rect(slide,0,0,13.333,.16,theme.red);
-            rect(slide,0,.16,13.333,1.12,theme.navy);
-            rect(slide,left,1.2,1.35,.045,theme.gold);
-            slide.addText("DEPARTMENT OF POSTS  /  REGIONAL OFFICE INDORE",
-                {x:left,y:.29,w:tableWidth,h:.16,fontSize:10,bold:true,color:theme.white,margin:0,fontFace:"Arial"});
-            slide.addText(pptxText("POSB · " + report.title),{x:left,y:.52,w:tableWidth,h:.43,fontSize:report.title.length > 59 ? 23 : 27,
-                bold:true,color:theme.white,fontFace:"Arial",margin:0,fit:"shrink",valign:"mid"});
-            const suffix = plan.pages.length > 1 ? "  |  Part " + (index+1) + " of " + plan.pages.length : "";
-            slide.addText(pptxText(report.subtitle + suffix),{x:left,y:1.38,w:tableWidth,h:.26,fontSize:11,color:theme.muted,margin:0,fontFace:"Arial",fit:"shrink"});
-            const cell = (text,fill,color,bold,align) => ({text:pptxText(text),options:{ fill:{color:fill},color,bold,align,
-                border:{type:"solid",color:theme.line,pt:.5},fontSize:plan.fontSize,fontFace:"Arial",valign:"mid",
-                margin:[.035,.06,.035,.06] }});
-            const header = report.head.map(label => cell(label,theme.navy,theme.white,true,"center"));
-            const body = rows.map(({row},position) => row.cells.map((value,i) => {
-                const look = posbCellLook(report,row,i,position);
-                return cell(posbDisplay(value,report.head[i],i>=report.numericFrom),look.fill,look.color,look.bold,i<report.numericFrom?"left":"right");
-            }));
-            slide.addTable([header,...body],{x:left,y:1.69,w:tableWidth,colW:plan.widths.map(w=>w*tableWidth),
-                rowH:[plan.headerHeight,...rows.map(entry => entry.height)],autoPage:false,margin:0});
-            if(report.note) slide.addText(pptxText(report.note),{x:left,y:6.85,w:tableWidth,h:.21,fontSize:8.5,color:theme.muted,margin:0});
-            rect(slide,left,7.12,tableWidth,.008,theme.line);
-            slide.addText("POSB PERFORMANCE  /  INDORE REGION",{x:left,y:7.19,w:8,h:.18,fontSize:8,color:theme.muted,margin:0});
-            slide.addText(String(++page),{x:11.9,y:7.19,w:.85,h:.18,fontSize:8,color:theme.muted,align:"right",margin:0});
+    posbPlan(reports,"ppt").forEach((page,index,pages) => {
+        const slide = ppt.addSlide();
+        const {title,subtitle} = posbPageTitles(page);
+        slide.background = {color:theme.white};
+        rect(slide,0,0,13.333,.16,theme.red);
+        rect(slide,0,.16,13.333,1.12,theme.navy);
+        rect(slide,left,1.2,1.35,.045,theme.gold);
+        slide.addText("DEPARTMENT OF POSTS  /  REGIONAL OFFICE INDORE",
+            {x:left,y:.29,w:tableWidth,h:.16,fontSize:10,bold:true,color:theme.white,margin:0,fontFace:"Arial"});
+        slide.addText(pptxText(title),{x:left,y:.52,w:tableWidth,h:.43,fontSize:title.length > 59 ? 23 : 27,
+            bold:true,color:theme.white,fontFace:"Arial",margin:0,fit:"shrink",valign:"middle"});
+        slide.addText(pptxText(subtitle),{x:left,y:1.38,w:tableWidth,h:.26,fontSize:11,color:theme.muted,margin:0,fontFace:"Arial",fit:"shrink"});
+        page.sections.forEach(section => {
+            const {f,widths,headH,rowHs,part} = section;
+            if(page.multi){
+                rect(slide,left,inch(section.titleY),tableWidth,inch(L.titleBar),theme.subtotal);
+                rect(slide,left,inch(section.titleY),.05,inch(L.titleBar),theme.red);
+                slide.addText(pptxText(posbSectionLabel(part)),{x:left + .14,y:inch(section.titleY),w:tableWidth - .2,h:inch(L.titleBar),
+                    fontSize:12,bold:true,color:theme.navy,fontFace:"Arial",margin:0,valign:"middle",fit:"shrink"});
+            }
+            const pad = inch(f * .475), padV = inch(f * .34);
+            const cell = (text,fill,color,bold,align) => ({text:pptxText(text),options:{fill:{color:fill},color,bold,align,
+                border:{type:"solid",color:theme.line,pt:.5},fontSize:f,fontFace:"Arial",valign:"middle",margin:[padV,pad,padV,pad]}});
+            const header = part.prep.head.map(label => cell(label,theme.navy,theme.white,true,"center"));
+            const body = posbSectionCells(section).map(cells => cells.map(item =>
+                cell(item.text,item.look.fill,item.look.color,item.look.bold,item.left ? "left" : "right")));
+            slide.addTable([header,...body],{x:left,y:inch(section.tableY),w:tableWidth,colW:widths.map(inch),
+                rowH:[inch(headH),...rowHs.map(inch)],autoPage:false});
+            if(part.noteH) slide.addText(pptxText(part.report.note),{x:left,y:inch(section.tableY + headH + posbSum(rowHs) + 2),
+                w:tableWidth,h:.2,fontSize:8.5,color:theme.muted,margin:0,fontFace:"Arial"});
         });
-    }
+        rect(slide,left,7.12,tableWidth,.008,theme.line);
+        slide.addText("POSB PERFORMANCE  /  INDORE REGION",{x:left,y:7.19,w:8,h:.18,fontSize:8,color:theme.muted,margin:0,fontFace:"Arial"});
+        slide.addText(String(index + 1) + " / " + pages.length,{x:11.4,y:7.19,w:1.35,h:.18,fontSize:8,color:theme.muted,align:"right",margin:0,fontFace:"Arial"});
+    });
     return ppt;
 }
 async function downloadPosbReports(format){
