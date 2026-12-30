@@ -592,7 +592,8 @@
 
 <script>
 // --- CORE DATA CONFIGURATION ---
-const URL_DATA = "https://docs.google.com/spreadsheets/d/e/2PACX-1vStevNQAAnFwO7ynsa5TWutYsYyKp_tFF2dYymclrvRT2j4trLTGIaPczIeGJWdVahJAbwQOJyrObDI/pub?gid=1187054579&single=true&output=csv";
+const URL_DATA = "https://docs.google.com/spreadsheets/d/e/2PACX-1vStevNQAAnFwO7ynsa5TWutYsYyKp_tFF2dYymclrvRT2j4trLTGIaPczIeGJWdVahJAbwQOJyrObDI/pub?gid=997644037&single=true&output=csv";
+const URL_DECEMBER = "https://docs.google.com/spreadsheets/d/e/2PACX-1vStevNQAAnFwO7ynsa5TWutYsYyKp_tFF2dYymclrvRT2j4trLTGIaPczIeGJWdVahJAbwQOJyrObDI/pub?gid=1187054579&single=true&output=csv";
 const URL_NEW_MASTER = "https://docs.google.com/spreadsheets/d/e/2PACX-1vRP3rmfLuC9UGx2dgIi2yr7uCNsp-cnJfH0a1zCfDF6YuWlDMsNudN0fr3EtY2EResEpVeDKohUs7AF/pub?gid=2145700546&single=true&output=csv";
 const URL_NEW_TARGET = "https://docs.google.com/spreadsheets/d/e/2PACX-1vRP3rmfLuC9UGx2dgIi2yr7uCNsp-cnJfH0a1zCfDF6YuWlDMsNudN0fr3EtY2EResEpVeDKohUs7AF/pub?gid=444410831&single=true&output=csv";
 const URL_MASTER = "https://docs.google.com/spreadsheets/d/e/2PACX-1vRP3rmfLuC9UGx2dgIi2yr7uCNsp-cnJfH0a1zCfDF6YuWlDMsNudN0fr3EtY2EResEpVeDKohUs7AF/pub?gid=0&single=true&output=csv";
@@ -840,7 +841,7 @@ function datedSheetCutoff(value){
 // ---------------- DATA SHEET ----------------
 // Layout:  row 1 -> A1 = date (e.g. 19), H1.. = month names (APRIL APRIL APRIL MAY MAY MAY ...)
 //          row 2 -> S.No | Office ID | ... | Account Open | Account Close | Net Addition | ...
-function parseData(csv, master){
+function parseData(csv, master, explicitMonth = ""){
     const rows = parseCSV(csv);
     let hIdx = -1;
     for(let i = 0; i < Math.min(20, rows.length); i++){
@@ -898,6 +899,9 @@ function parseData(csv, master){
         colMap.push({ col: j, month: mc, metric });
         const br = topCell.match(/\(\s*(\d{1,2})\s*[-\u2013]\s*(\d{1,2})\s*\)/);
         if(br) rangeByMonth[mc] = `${Number(br[1])}-${Number(br[2])}`;
+    }
+    if(explicitMonth && !colMap.some(c=>c.month===explicitMonth) && !colMap.length){
+        H.forEach((header,col)=>{const metric=metricOf(header); if(metric) colMap.push({col,month:explicitMonth,metric});});
     }
     const headerMonths = FY_ORDER.filter(month => colMap.some(column => column.month === month));
     if(!headerMonths.length) throw new Error("Month ke naam nahi mile (headers ke upar wali row mein APRIL, MAY, JUNE... hone chahiye)");
@@ -1005,7 +1009,30 @@ function processDualCSV(masterCsv, dataCsv, alternativeCsv){
         }
     }
     if(!master.size) throw new Error("No Office IDs found in the Old Mapping sheets.");
-    const out = parseData(dataCsv, master);
+    const [historicalCsv, decemberCsv] = dataCsv;
+    const out = parseData(historicalCsv, master);
+    const december = FY_ORDER.find(code => CAL_NUM[code] === 12);
+    const dec = parseData(decemberCsv, master, december);
+    if(!dec.months.includes(december)) throw new Error("December sheet has no recognized December data. Check its month headers.");
+    const key = r => r.identifiers[0].type + ":" + r.officeId;
+    const index = new Map(out.records.map(r => [key(r), r]));
+    for(const r of out.records) delete r.monthlyData[december];
+    for(const r of dec.records){
+        let existing = index.get(key(r));
+        if(!existing){ existing = {...r, monthlyData:{}}; out.records.push(existing); index.set(key(r),existing); }
+        existing.monthlyData[december] = r.monthlyData[december];
+    }
+    out.months = FY_ORDER.filter(m => out.months.includes(m) || m === december);
+    out.lastMonth = out.months.at(-1);
+    if(dec.ranges[december]) out.ranges[december] = dec.ranges[december];
+    for(const r of out.records){
+        r.cumulative = {open:0,close:0,net:0};
+        for(const m of out.months){
+            const cell = r.monthlyData[m] ||= {open:0,close:0,net:0};
+            for(const metric of ["open","close","net"]) r.cumulative[metric] += cell[metric];
+        }
+    }
+    out.unmapped = out.records.filter(r=>r.oldMappingIssue).length;
     globalData = out.records.filter(record => !record.oldMappingIssue);
     availableMonths = out.months;
     dataRanges = out.ranges;
@@ -1039,7 +1066,7 @@ async function initApp(preferredMode = "old"){
         const [masterCsv, oldPosbMasterCsv, dataCsv, newMapResult, newTargetResult] = await Promise.all([
             fetchCsv(URL_MASTER, "Old Master Mapping").catch(() => null),
             fetchCsv(URL_OLD_POSB_MASTER, "Old POSB Office Mapping").catch(() => null),
-            fetchCsv(URL_DATA, "POSB Data"),
+            Promise.all([fetchCsv(URL_DATA, "Historical POSB Data"), fetchCsv(URL_DECEMBER, "December POSB Data")]),
             fetchCsv(URL_NEW_MASTER, "New Office Mapping").then(value=>({value}),error=>({error})),
             fetchCsv(URL_NEW_TARGET, "New Sub Division Targets").then(value=>({value}),error=>({error}))
         ]);
