@@ -726,7 +726,7 @@ function monthCode(v){
 }
 function metricOf(h){
     if(h.includes("OPEN")) return "open";
-    if(h.includes("CLOSE")) return "close";
+    if(h.includes("CLOS")) return "close";
     if(h.includes("NET") || h.includes("ADD")) return "net";
     return "";
 }
@@ -900,8 +900,17 @@ function parseData(csv, master, explicitMonth = ""){
         const br = topCell.match(/\(\s*(\d{1,2})\s*[-\u2013]\s*(\d{1,2})\s*\)/);
         if(br) rangeByMonth[mc] = `${Number(br[1])}-${Number(br[2])}`;
     }
-    if(explicitMonth && !colMap.some(c=>c.month===explicitMonth) && !colMap.length){
-        H.forEach((header,col)=>{const metric=metricOf(header); if(metric) colMap.push({col,month:explicitMonth,metric});});
+    if(explicitMonth){
+        const explicitColumns = colMap.filter(c => c.month === explicitMonth);
+        const metricColumns = H.map((header,col)=>({col,month:explicitMonth,metric:metricOf(header)})).filter(c=>c.metric);
+        const uniqueTriplet = metricColumns.length >= 2 && new Set(metricColumns.map(c=>c.metric)).size === metricColumns.length;
+        if(uniqueTriplet && metricColumns.some(c=>c.metric==='open') && metricColumns.some(c=>c.metric==='close')){
+            colMap.splice(0,colMap.length,...metricColumns);
+        } else if(explicitColumns.length){
+            colMap.splice(0,colMap.length,...explicitColumns);
+        } else {
+            throw new Error('December CSV: month/metric columns ambiguous; check Open, Close and Net Addition headers.');
+        }
     }
     const headerMonths = FY_ORDER.filter(month => colMap.some(column => column.month === month));
     if(!headerMonths.length) throw new Error("Month ke naam nahi mile (headers ke upar wali row mein APRIL, MAY, JUNE... hone chahiye)");
@@ -1691,7 +1700,7 @@ function switchMappingData(mode){
         if([...select.options].some(option => option.value === value)) select.value = value;
     });
     ["off", "rnk"].forEach(prefix => msSetItems(prefix + "SD", sdItemsFor(document.getElementById(prefix + "Division").value)));
-    document.querySelectorAll('input[name=cmpMonths]').forEach(input => input.checked = selectedMonths.has(input.value));
+    document.querySelectorAll('input[name=cmpMonths]').forEach(input => input.checked = selectedMonths.has(input.value) || (input.value === "DEC" && !selectedMonths.size));
     document.getElementById("mappingMode").value = mode;
     const status = document.getElementById("mappingModeStatus");
     if(mode === "new"){
