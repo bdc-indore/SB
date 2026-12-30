@@ -130,6 +130,7 @@
         <button type="button" onclick="openDivisionExport()" id="tabBtnDivisionExport" class="bg-red-700 hover:bg-red-800 text-white text-xs font-bold px-3.5 py-1.5 rounded-lg shadow transition flex items-center gap-1.5 border border-red-900 cursor-pointer">
             <span>🏢</span> Division Wise PPT / PDF
         </button>
+<button type="button" onclick="poTargetOpen()" class="bg-teal-700 hover:bg-teal-800 text-white text-xs font-bold px-3.5 py-1.5 rounded-lg shadow">Post Office Wise Target &amp; Achievement</button>
     </div>
 </nav>
 
@@ -584,6 +585,7 @@
     </div>
 </dialog>
 
+<dialog id="poTargetDialog" style="width:min(850px,94vw);max-height:88vh;border:0;border-radius:18px;padding:0;box-shadow:0 24px 80px #17255455"><div style="background:#123653;color:white;padding:20px"><button onclick="document.getElementById('poTargetDialog').close()" style="float:right">Close ✕</button><h2 style="font-size:21px;font-weight:800">Post Office Wise Target &amp; Achievement</h2><p style="font-size:12px;color:#bde9e5">POSB • Financial year cumulative performance</p></div><div style="padding:20px"><label class="font-bold text-sm">Reporting month</label><select id="poTargetMonth" class="ctrl-select mb-4"></select><div class="flex gap-4 mb-3"><label><input type="checkbox" id="poAll" onchange="poSelectAll(this.checked)"> All divisions &amp; sub-divisions</label></div><div id="poTargetGroups" class="grid grid-cols-1 sm:grid-cols-2 gap-3"></div><div class="mt-4 flex gap-3 items-center"><button id="poDownload" onclick="poTargetDownload()" class="bg-teal-700 text-white font-bold rounded-lg px-5 py-3">Download PDF</button><span id="poStatus" class="text-sm text-slate-600"></span></div></div></dialog>
 <footer class="report-header text-purple-200 text-[11px] py-3 px-4 text-center border-t border-purple-950 mt-8">
     <p>Developed by <span class="text-white font-bold">Kapil Rajput, PA(RO), Regional Office Indore</span></p>
 </footer>
@@ -3900,6 +3902,50 @@ function openDivisionExport(){
 }
 
 initApp();
+
+const PO_TARGET_URL = "https://docs.google.com/spreadsheets/d/e/2PACX-1vRP3rmfLuC9UGx2dgIi2yr7uCNsp-cnJfH0a1zCfDF6YuWlDMsNudN0fr3EtY2EResEpVeDKohUs7AF/pub?gid=317766225&single=true&output=csv";
+let poGroups=[];
+function poTargetOpen(){
+ if(!availableMonths.length) return alert('Please wait for POSB data to load.');
+ poGroups=posbScopeGroups('All','').filter(g=>g.subdivisions.size);
+ const m=document.getElementById('poTargetMonth'); m.replaceChildren(...availableMonths.map(x=>new Option(MONTH_NAMES[x]||x,x))); m.value=availableMonths.at(-1);
+ document.getElementById('poAll').checked=false;
+ document.getElementById('poTargetGroups').innerHTML=poGroups.map((g,i)=>`<section class="border border-slate-200 rounded-xl overflow-hidden"><label class="block bg-slate-100 p-3 font-bold text-slate-800"><input type="checkbox" id="poDiv${i}" onchange="poSelectDiv(${i},this.checked)"> ${msEsc(divLabel(g.division))} <small>(All sub-divisions)</small></label><div class="p-3 space-y-2">${[...g.subdivisions.keys()].map((sd,j)=>`<label class="block text-sm"><input type="checkbox" class="poSD" data-div="${i}" data-sd="${j}" onchange="poSync()"> ${msEsc(sd)}</label>`).join('')}</div></section>`).join('');
+ document.getElementById('poStatus').textContent='Select one or more sub-divisions.'; document.getElementById('poTargetDialog').showModal();
+}
+function poSelectDiv(i,v){document.querySelectorAll(`.poSD[data-div="${i}"]`).forEach(x=>x.checked=v);poSync();}
+function poSelectAll(v){document.querySelectorAll('.poSD').forEach(x=>x.checked=v);poSync();}
+function poSync(){const all=[...document.querySelectorAll('.poSD')];poGroups.forEach((g,i)=>{const a=all.filter(x=>+x.dataset.div===i),b=document.getElementById('poDiv'+i);b.checked=a.every(x=>x.checked);b.indeterminate=!b.checked&&a.some(x=>x.checked);});const b=document.getElementById('poAll');b.checked=all.every(x=>x.checked);b.indeterminate=!b.checked&&all.some(x=>x.checked);document.getElementById('poStatus').textContent=all.filter(x=>x.checked).length+' sub-divisions selected';}
+function poParseTargets(csv){
+ const rows=parseCSV(csv); let h=-1,id=-1,t=-1,cl=-1;
+ for(let i=0;i<Math.min(25,rows.length);i++){const a=rows[i].map(normH);const ids=idColumns(a);const c=ids.find(x=>x[0]==='Office ID'&&x[1]>=0)||ids.find(x=>x[1]>=0);const candidates=a.map((x,j)=>({x,j})).filter(({x})=>/TARGET/.test(x)&&!/MONTH|PROPORT|ACHIEV|SHORTFALL|%/.test(x)&&!monthCode(x));const best=candidates.find(({x})=>/YEAR|ANNUAL|\bFY\b/.test(x))||candidates.find(({x})=>x==='TARGET')||(candidates.length===1?candidates[0]:null);if(c&&best){h=i;id=c[1];t=best.j;cl=a.findIndex(x=>/HANDED|HANDEDNESS/.test(x));if(cl<0)cl=a.findIndex(x=>/CLASS|OFFICE TYPE/.test(x));break;}}
+ if(h<0)throw Error('Office target CSV: Office ID or annual target header not recognized.');
+ const map=new Map();for(const r of rows.slice(h+1)){const k=cleanId(r[id]),v=String(r[t]??'').replace(/,/g,'').trim();if(!k||!v||!Number.isFinite(+v)||+v<0)continue;const entry={target:Math.round(+v),cls:cl<0?'':String(r[cl]||'').trim()};if(map.has(k)&&(map.get(k).target!==entry.target||map.get(k).cls!==entry.cls))throw Error('Conflicting duplicate target for Office ID '+k);map.set(k,entry);}if(!map.size)throw Error('No valid office targets found.');return map;
+}
+async function poTargetDownload(){
+ const chosen=[...document.querySelectorAll('.poSD:checked')].map(x=>{const g=poGroups[+x.dataset.div];return {g,sd:[...g.subdivisions.keys()][+x.dataset.sd]};});if(!chosen.length)return alert('Select at least one sub-division.');
+ const btn=document.getElementById('poDownload'),status=document.getElementById('poStatus');btn.disabled=true;status.textContent='Loading live office targets...';
+ try{const targets=poParseTargets(await fetchCsv(PO_TARGET_URL,'Office target'));const m=document.getElementById('poTargetMonth').value,ctx=periodCtx(m),months=FY_ORDER.slice(0,ctx.fyNo);const doc=newPosbPDF('landscape');let missing=0;
+ const remark='The aggregate targets assigned to individual post offices are intentionally higher than the target allotted to the Sub-Division by the Circle Office. This provides operational flexibility, enabling better-performing offices to offset shortfalls in other offices and support achievement of the overall Sub-Divisional target.';
+ const headers=['Office ID','Office Name','Handed Class','Yearly Target','Proportionate Target','Accounts Open','Accounts Close','Net Addition','Shortfall'];
+ const navy=[26,45,63], muted=[87,103,119], burgundy=[130,38,56], green=[25,100,76], line=[198,207,216];
+ const fmt=v=>typeof v==='number'?v.toLocaleString('en-IN'):String(v??'');
+ const theme={theme:'grid',showHead:'everyPage',rowPageBreak:'avoid',headStyles:{fillColor:navy,textColor:255,fontStyle:'bold',halign:'center',fontSize:11,minCellHeight:13,lineColor:[70,86,101],lineWidth:.18},styles:{font:'helvetica',fontSize:11,cellPadding:2.5,minCellHeight:9.5,lineColor:line,lineWidth:.18,overflow:'linebreak',valign:'middle',textColor:navy},margin:{top:48,bottom:15,left:11,right:11}};
+ for(let i=0;i<chosen.length;i++){const {g,sd}=chosen[i];if(i)doc.addPage();const offices=g.subdivisions.get(sd).slice().sort((a,b)=>a.officeName.localeCompare(b.officeName));const title=divLabel(g.division)+' / '+sd;
+ const header=(summary=false)=>{doc.setFillColor(...burgundy).rect(0,0,297,2,'F');doc.setFont('helvetica','bold').setFontSize(10).setTextColor(...burgundy);doc.text('DEPARTMENT OF POSTS',11,10);doc.setTextColor(...muted);doc.text('REGIONAL OFFICE INDORE',286,10,{align:'right'});doc.setDrawColor(...line).setLineWidth(.25).line(11,13,286,13);doc.setFontSize(23).setTextColor(...navy);doc.text('POSB Target & Achievement',11,23);doc.setFontSize(14);doc.text(title,11,31,{maxWidth:275});doc.setFont('helvetica','normal').setFontSize(10).setTextColor(...muted);doc.text('FY '+ctx.fyLabelLong+' | Cumulative through '+ctx.monLabel,11,38);doc.setFont('helvetica','bold').setFontSize(12).setTextColor(...navy);doc.text(summary?'Sub-Division Summary':'Office-wise performance',11,45);doc.setFont('helvetica','normal').setFontSize(10).setTextColor(...muted);doc.text(offices.length+' post offices',286,45,{align:'right'});};
+ const body=offices.map(o=>{const t=targets.get(cleanId(o.officeId));if(!t)missing++;const a=sumMonths(o,months),p=t?Math.round(t.target*ctx.fyNo/12):null;return [o.officeId,o.officeName,t?.cls||o.officeClass,t?.target??'N/A',p??'N/A',a.o,a.c,a.n,p===null?'N/A':Math.max(0,p-a.n)];});
+ doc.autoTable({...theme,startY:48,head:[headers],body:body.length?body.map(r=>r.map(fmt)):[['','No office records','','','','','','','']],columnStyles:{0:{cellWidth:24},1:{cellWidth:53,fontStyle:'bold'},2:{cellWidth:27,halign:'center'},3:{cellWidth:29,halign:'right'},4:{cellWidth:34,halign:'right'},5:{cellWidth:28,halign:'right'},6:{cellWidth:27,halign:'right'},7:{cellWidth:28,halign:'right'},8:{cellWidth:25,halign:'right'}},didParseCell:d=>{if(d.section!=='body')return;const c=d.column.index,v=body[d.row.index]?.[c];d.cell.styles.fillColor=d.row.index%2?[244,246,248]:[255,255,255];if(c===7){d.cell.styles.fillColor=[229,242,235];d.cell.styles.textColor=green;d.cell.styles.fontStyle='bold';if(v<0)d.cell.styles.textColor=burgundy;}if(c===8&&v>0){d.cell.styles.fillColor=[249,237,237];d.cell.styles.textColor=burgundy;d.cell.styles.fontStyle='bold';}},didDrawPage:()=>header()});
+ const annual=posbAnnualTarget(g.division,sd),prop=posbReportingTarget(g.division,sd,months),a=posbReportTotals(offices,months);
+ const unmatched=body.some(r=>r[3]==='N/A');doc.setFont('helvetica','normal').setFontSize(10);const note=doc.splitTextToSize(remark,265);const noteH=10+note.length*4.5+(unmatched?5:0);let y=doc.lastAutoTable.finalY+7;if(y+40+noteH>195){doc.addPage();header(true);y=49;}
+ doc.setFont('helvetica','bold').setFontSize(13).setTextColor(...navy);doc.text('Overall target allotted by the Circle Office to the Sub-Division',11,y+3);y+=8;
+ const labels=['Yearly target','Proportionate target','Accounts open','Accounts close','Net addition','Shortfall'],values=[annual??'N/A',prop??'N/A',a.o,a.c,a.n,prop==null?'N/A':Math.max(0,prop-a.n)];const w=275/6;
+ labels.forEach((label,j)=>{const x=11+j*w,accent=j===4?green:j===5?(values[j]>0?burgundy:muted):navy;doc.setFillColor(...(j===4?[229,242,235]:j===5?(values[j]>0?[249,237,237]:[244,246,248]):[255,255,255]));doc.setDrawColor(...line).setLineWidth(.22).rect(x,y,w,27,'FD');doc.setFillColor(...accent).rect(x,y,w,1.2,'F');doc.setFont('helvetica','bold').setFontSize(10).setTextColor(...muted);doc.text(label,x+w/2,y+9,{align:'center'});doc.setFontSize(21).setTextColor(...accent);doc.text(fmt(values[j]),x+w/2,y+20,{align:'center'});});
+ y+=32;doc.setFillColor(244,246,248).rect(11,y,275,noteH,'F');doc.setFillColor(...line).rect(11,y,1,noteH,'F');doc.setFont('helvetica','bold').setFontSize(10).setTextColor(...navy);doc.text('Remark',15,y+5);doc.setFont('helvetica','normal').setFontSize(10).setTextColor(...muted);doc.text(note,15,y+10,{lineHeightFactor:1.27});if(unmatched)doc.text('N/A = Office ID not matched to the annual target source.',15,y+10+note.length*4.5);
+
+ }for(let page=1;page<=doc.getNumberOfPages();page++){doc.setPage(page);doc.setDrawColor(...line).setLineWidth(.25).line(11,199,286,199);doc.setFont('helvetica','bold').setFontSize(9).setTextColor(...muted);doc.text('POSB PERFORMANCE / INDORE REGION',11,205);doc.setFont('helvetica','normal');doc.text('Page '+page,286,205,{align:'right'});}doc.save('POSB_Office_Target_Achievement_'+m+'.pdf');status.textContent='PDF downloaded. '+(missing?missing+' office targets unmatched (N/A).':'All reported office targets matched.');
+ }catch(e){status.textContent=e.message;alert(e.message);}finally{btn.disabled=false;}
+}
+
 </script>
 </body>
 </html>
