@@ -593,8 +593,6 @@
 <script>
 // --- CORE DATA CONFIGURATION ---
 const URL_DATA = "https://docs.google.com/spreadsheets/d/e/2PACX-1vStevNQAAnFwO7ynsa5TWutYsYyKp_tFF2dYymclrvRT2j4trLTGIaPczIeGJWdVahJAbwQOJyrObDI/pub?gid=997644037&single=true&output=csv";
-// Dedicated December sheet (never replaces April–November data).
-const URL_DECEMBER = "https://docs.google.com/spreadsheets/d/e/2PACX-1vStevNQAAnFwO7ynsa5TWutYsYyKp_tFF2dYymclrvRT2j4trLTGIaPczIeGJWdVahJAbwQOJyrObDI/pub?gid=1187054579&single=true&output=csv";
 const URL_NEW_MASTER = "https://docs.google.com/spreadsheets/d/e/2PACX-1vRP3rmfLuC9UGx2dgIi2yr7uCNsp-cnJfH0a1zCfDF6YuWlDMsNudN0fr3EtY2EResEpVeDKohUs7AF/pub?gid=2145700546&single=true&output=csv";
 const URL_NEW_TARGET = "https://docs.google.com/spreadsheets/d/e/2PACX-1vRP3rmfLuC9UGx2dgIi2yr7uCNsp-cnJfH0a1zCfDF6YuWlDMsNudN0fr3EtY2EResEpVeDKohUs7AF/pub?gid=444410831&single=true&output=csv";
 const URL_MASTER = "https://docs.google.com/spreadsheets/d/e/2PACX-1vRP3rmfLuC9UGx2dgIi2yr7uCNsp-cnJfH0a1zCfDF6YuWlDMsNudN0fr3EtY2EResEpVeDKohUs7AF/pub?gid=0&single=true&output=csv";
@@ -612,8 +610,6 @@ let editingMappingError = null;
 const MAPPING_CORRECTIONS_KEY = "indore-posb-new-mapping-corrections-v1";
 
 let availableMonths = [];
-let decemberLoadError = "";
-const DECEMBER_MONTH = "DEC";
 let dataRanges = {};         // Confirmed date ranges for populated months.
 const MONTH_BASE = {
     JAN: "January", FEB: "February", MAR: "March", APR: "April", MAY: "May", JUN: "June",
@@ -729,7 +725,7 @@ function monthCode(v){
 }
 function metricOf(h){
     if(h.includes("OPEN")) return "open";
-    if(h.includes("CLOS")) return "close";
+    if(h.includes("CLOSE")) return "close";
     if(h.includes("NET") || h.includes("ADD")) return "net";
     return "";
 }
@@ -844,12 +840,11 @@ function datedSheetCutoff(value){
 // ---------------- DATA SHEET ----------------
 // Layout:  row 1 -> A1 = date (e.g. 19), H1.. = month names (APRIL APRIL APRIL MAY MAY MAY ...)
 //          row 2 -> S.No | Office ID | ... | Account Open | Account Close | Net Addition | ...
-function parseData(csv, master, explicitMonth = ""){
+function parseData(csv, master){
     const rows = parseCSV(csv);
     let hIdx = -1;
     for(let i = 0; i < Math.min(20, rows.length); i++){
-        const headers = rows[i].map(normH);
-        if(idColumns(headers).some(([, col]) => col >= 0) && (!explicitMonth || headers.some(h => metricOf(h) === "open") && headers.some(h => metricOf(h) === "close"))){ hIdx = i; break; }
+        if(idColumns(rows[i].map(normH)).some(([, col]) => col >= 0)){ hIdx = i; break; }
     }
     if(hIdx < 0) throw new Error("Data sheet mein Office ID, BO ID ya SOL ID column nahi mila");
 
@@ -903,18 +898,6 @@ function parseData(csv, master, explicitMonth = ""){
         colMap.push({ col: j, month: mc, metric });
         const br = topCell.match(/\(\s*(\d{1,2})\s*[-\u2013]\s*(\d{1,2})\s*\)/);
         if(br) rangeByMonth[mc] = `${Number(br[1])}-${Number(br[2])}`;
-    }
-    if(explicitMonth){
-        const explicitColumns = colMap.filter(c => c.month === explicitMonth);
-        const metricColumns = H.map((header,col)=>({col,month:explicitMonth,metric:metricOf(header)})).filter(c=>c.metric);
-        const uniqueTriplet = metricColumns.length >= 2 && new Set(metricColumns.map(c=>c.metric)).size === metricColumns.length;
-        if(uniqueTriplet && metricColumns.some(c=>c.metric==='open') && metricColumns.some(c=>c.metric==='close')){
-            colMap.splice(0,colMap.length,...metricColumns);
-        } else if(explicitColumns.length){
-            colMap.splice(0,colMap.length,...explicitColumns);
-        } else {
-            throw new Error('December CSV: month/metric columns ambiguous; check Open, Close and Net Addition headers.');
-        }
     }
     const headerMonths = FY_ORDER.filter(month => colMap.some(column => column.month === month));
     if(!headerMonths.length) throw new Error("Month ke naam nahi mile (headers ke upar wali row mein APRIL, MAY, JUNE... hone chahiye)");
@@ -1022,40 +1005,7 @@ function processDualCSV(masterCsv, dataCsv, alternativeCsv){
         }
     }
     if(!master.size) throw new Error("No Office IDs found in the Old Mapping sheets.");
-    const [historicalCsv, decemberCsv] = dataCsv;
-    const out = parseData(historicalCsv, master);
-    const december = DECEMBER_MONTH;
-    decemberLoadError = "";
-    let dec;
-    try {
-        if(decemberCsv.error) throw decemberCsv.error;
-        dec = parseData(decemberCsv.value, master, december);
-        if(!dec.months.includes(december)) throw new Error("December sheet has no account data");
-    } catch(error) {
-        decemberLoadError = error.message || String(error);
-    }
-    if(dec){
-        const key = r => r.identifiers[0].type + ":" + r.officeId;
-        const index = new Map(out.records.map(r => [key(r), r]));
-        for(const r of out.records) delete r.monthlyData[december];
-        for(const r of dec.records){
-            let existing = index.get(key(r));
-            if(!existing){ existing = {...r, monthlyData:{}}; out.records.push(existing); index.set(key(r),existing); }
-            existing.monthlyData[december] = r.monthlyData[december];
-        }
-        out.months = FY_ORDER.filter(m => out.months.includes(m) || m === december);
-        delete out.ranges[december];
-        if(dec.ranges[december]) out.ranges[december] = dec.ranges[december];
-    }
-    out.lastMonth = out.months.at(-1);
-    for(const r of out.records){
-        r.cumulative = {open:0,close:0,net:0};
-        for(const m of out.months){
-            const cell = r.monthlyData[m] ||= {open:0,close:0,net:0};
-            for(const metric of ["open","close","net"]) r.cumulative[metric] += cell[metric];
-        }
-    }
-    out.unmapped = out.records.filter(r=>r.oldMappingIssue).length;
+    const out = parseData(dataCsv, master);
     globalData = out.records.filter(record => !record.oldMappingIssue);
     availableMonths = out.months;
     dataRanges = out.ranges;
@@ -1089,7 +1039,7 @@ async function initApp(preferredMode = "old"){
         const [masterCsv, oldPosbMasterCsv, dataCsv, newMapResult, newTargetResult] = await Promise.all([
             fetchCsv(URL_MASTER, "Old Master Mapping").catch(() => null),
             fetchCsv(URL_OLD_POSB_MASTER, "Old POSB Office Mapping").catch(() => null),
-            Promise.all([fetchCsv(URL_DATA, "Historical POSB Data"), fetchCsv(URL_DECEMBER, "December POSB Data").then(value=>({value}),error=>({error}))]),
+            fetchCsv(URL_DATA, "POSB Data"),
             fetchCsv(URL_NEW_MASTER, "New Office Mapping").then(value=>({value}),error=>({error})),
             fetchCsv(URL_NEW_TARGET, "New Sub Division Targets").then(value=>({value}),error=>({error}))
         ]);
@@ -1135,9 +1085,6 @@ async function initApp(preferredMode = "old"){
         initDropdowns();
         if(preferredMode === "new" && modeRecords.new) switchMappingData("new");
         else changeSummaryReportType();
-        if(decemberLoadError){
-            showError("December sheet not loaded: " + decemberLoadError + ". Earlier months remain available." + (availableMonths.includes("DEC") ? " December shown from historical sheet only." : " Use Retry to load December."));
-        }
     } catch(err){
         console.error("Initialization Error:", err);
         const st = document.getElementById("liveStatus");
@@ -1151,15 +1098,6 @@ async function initApp(preferredMode = "old"){
             setTimeout(() => loader.classList.add("hidden"), 300);
         }
     }
-}
-
-function addDecemberOption(select){
-    if(!select || [...select.options].some(opt => opt.value === DECEMBER_MONTH)) return;
-    const opt = new Option("December — data not loaded", DECEMBER_MONTH);
-    opt.disabled = true;
-    const monthGroup = [...select.children].find(el => el.tagName === "OPTGROUP" && el.label === "Months");
-    if(monthGroup) monthGroup.appendChild(opt);
-    else select.appendChild(opt);
 }
 
 function initDropdowns(){
@@ -1185,7 +1123,6 @@ function initDropdowns(){
         });
         el.appendChild(gMonths);
         if(gSpecial.children.length) el.appendChild(gSpecial);
-        addDecemberOption(el);
         if(availableMonths.length) el.value = availableMonths[availableMonths.length - 1];
     });
 
@@ -1198,7 +1135,6 @@ function initDropdowns(){
                 <input type="checkbox" name="cmpMonths" value="${k}" ${sp ? "" : "checked"} onchange="renderCompareTable()" class="accent-purple-900"> ${periodLabel(k)}
             </label>`;
         }).join("");
-        if(!availableMonths.includes(DECEMBER_MONTH)) cmpWrap.insertAdjacentHTML("beforeend", '<label class="px-2.5 py-1 rounded border text-slate-500"><input type="checkbox" disabled> December — data not loaded</label>');
     }
     
     const dSelects = ["sumDivision", "offDivision", "rnkDivision", "cmpDivision"];
@@ -1728,7 +1664,7 @@ function switchMappingData(mode){
         if([...select.options].some(option => option.value === value)) select.value = value;
     });
     ["off", "rnk"].forEach(prefix => msSetItems(prefix + "SD", sdItemsFor(document.getElementById(prefix + "Division").value)));
-    document.querySelectorAll('input[name=cmpMonths]').forEach(input => input.checked = selectedMonths.has(input.value) || (input.value === "DEC" && !selectedMonths.size));
+    document.querySelectorAll('input[name=cmpMonths]').forEach(input => input.checked = selectedMonths.has(input.value));
     document.getElementById("mappingMode").value = mode;
     const status = document.getElementById("mappingModeStatus");
     if(mode === "new"){
@@ -2795,7 +2731,7 @@ function changeSummaryReportType(){
     const type = document.getElementById("sumViewType").value;
     const select = document.getElementById("sumMonth");
     const current = type.endsWith("_month");
-    for(const option of select.options) option.disabled = (option.value === DECEMBER_MONTH && !availableMonths.includes(DECEMBER_MONTH)) || (current && !availableMonths.includes(option.value));
+    for(const option of select.options) option.disabled = current && !availableMonths.includes(option.value);
     if(current && !availableMonths.includes(select.value) && availableMonths.length) select.value = availableMonths.at(-1);
     renderSummaryTable();
 }
@@ -2910,7 +2846,6 @@ function openPosbExport(){
     const picked = get("sumMonth").value;
     mappingOptions("posbExportPeriod", periodOrder.map(key => [key,periodLabel(key)]),
         "Select period",periodDefs[picked] ? picked : availableMonths.at(-1));
-    addDecemberOption(get("posbExportPeriod"));
     const division = get("posbExportDivision").value;
     mappingOptions("posbExportDivision",posbScopeGroups("All","").map(g => [g.division,divLabel(g.division)]),"Whole Region (Indore Region)",division);
     updatePosbExportSubdivisions();
@@ -3961,7 +3896,6 @@ function openDivisionExport(){
     const get = id => document.getElementById(id);
     const picked = get("sumMonth").value;
     mappingOptions("divExportPeriod", availableMonths.map(m => [m, (MONTH_NAMES[m] || m) + " " + yearOfM(m)]), "Select month", availableMonths.includes(picked) ? picked : availableMonths.at(-1));
-    addDecemberOption(get("divExportPeriod"));
     mappingOptions("divExportDivision", posbScopeGroups("All", "").map(g => [g.division, divLabel(g.division)]), "All Divisions (one PPT / PDF)", get("divExportDivision").value);
     get("divExportStatus").textContent = "";
     get("divisionExportDialog").showModal();
@@ -3974,7 +3908,7 @@ let poGroups=[];
 function poTargetOpen(){
  if(!availableMonths.length) return alert('Please wait for POSB data to load.');
  poGroups=posbScopeGroups('All','').filter(g=>g.subdivisions.size);
- const m=document.getElementById('poTargetMonth'); m.replaceChildren(...availableMonths.map(x=>new Option(MONTH_NAMES[x]||x,x))); addDecemberOption(m); m.value=availableMonths.at(-1);
+ const m=document.getElementById('poTargetMonth'); m.replaceChildren(...availableMonths.map(x=>new Option(MONTH_NAMES[x]||x,x))); m.value=availableMonths.at(-1);
  document.getElementById('poAll').checked=false;
  document.getElementById('poTargetGroups').innerHTML=poGroups.map((g,i)=>`<section class="border border-slate-200 rounded-xl overflow-hidden"><label class="block bg-slate-100 p-3 font-bold text-slate-800"><input type="checkbox" id="poDiv${i}" onchange="poSelectDiv(${i},this.checked)"> ${msEsc(divLabel(g.division))} <small>(All sub-divisions)</small></label><div class="p-3 space-y-2">${[...g.subdivisions.keys()].map((sd,j)=>`<label class="block text-sm"><input type="checkbox" class="poSD" data-div="${i}" data-sd="${j}" onchange="poSync()"> ${msEsc(sd)}</label>`).join('')}</div></section>`).join('');
  document.getElementById('poStatus').textContent='Select one or more sub-divisions.'; document.getElementById('poTargetDialog').showModal();
